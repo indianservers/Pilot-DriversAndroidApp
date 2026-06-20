@@ -1,0 +1,228 @@
+package com.indianservers.busdriver.ui.main
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.indianservers.busdriver.data.preferences.SessionManager
+import com.indianservers.busdriver.data.repository.AuthRepository
+import com.indianservers.busdriver.data.repository.BusConfigRepository
+import com.indianservers.busdriver.data.repository.LocationRepository
+import com.indianservers.busdriver.data.repository.LocationBroadcastRepository
+import com.indianservers.busdriver.data.repository.SettingsRepository
+import com.indianservers.busdriver.domain.usecase.LoginUseCase
+import com.indianservers.busdriver.service.location.LocationServiceController
+import com.indianservers.busdriver.ui.busconfig.BusConfigScreen
+import com.indianservers.busdriver.ui.busconfig.BusConfigViewModel
+import com.indianservers.busdriver.ui.login.LoginScreen
+import com.indianservers.busdriver.ui.login.LoginViewModel
+import com.indianservers.busdriver.ui.dashboard.DashboardScreen
+import com.indianservers.busdriver.ui.dashboard.DashboardViewModel
+import com.indianservers.busdriver.ui.permissions.LocationPermissionScreen
+import com.indianservers.busdriver.ui.permissions.LocationPermissionViewModel
+import com.indianservers.busdriver.ui.settings.SettingsScreen
+import com.indianservers.busdriver.ui.settings.SettingsViewModel
+import com.indianservers.busdriver.utils.DeviceUtils
+
+@Composable
+fun AppNavigation(
+    settingsRepository: SettingsRepository,
+    sessionManager: SessionManager,
+    authRepository: AuthRepository,
+    busConfigRepository: BusConfigRepository,
+    locationRepository: LocationRepository,
+    locationBroadcastRepository: LocationBroadcastRepository,
+    locationServiceController: LocationServiceController,
+    deviceUtils: DeviceUtils
+) {
+    val navController = rememberNavController()
+    val session by sessionManager.sessionFlow.collectAsState(initial = null)
+    val currentSession = session
+
+    if (currentSession == null) {
+        LoadingScreen()
+        return
+    }
+
+    val viewModelFactory = appViewModelFactory(
+        settingsRepository = settingsRepository,
+        sessionManager = sessionManager,
+        authRepository = authRepository,
+        busConfigRepository = busConfigRepository,
+        locationRepository = locationRepository,
+        locationBroadcastRepository = locationBroadcastRepository,
+        locationServiceController = locationServiceController,
+        deviceUtils = deviceUtils
+    )
+    val startDestination = if (currentSession.isLoggedIn) {
+        AppRoute.Dashboard.route
+    } else {
+        AppRoute.Login.route
+    }
+
+    NavHost(
+        navController = navController,
+        startDestination = startDestination
+    ) {
+        composable(AppRoute.Login.route) {
+            val loginViewModel: LoginViewModel = viewModel(factory = viewModelFactory)
+            LoginScreen(
+                viewModel = loginViewModel,
+                onOpenSettings = { navController.navigate(AppRoute.Settings.route) }
+            )
+        }
+
+        composable(AppRoute.Dashboard.route) {
+            val dashboardViewModel: DashboardViewModel = viewModel(factory = viewModelFactory)
+            DashboardScreen(
+                viewModel = dashboardViewModel,
+                onOpenSettings = { navController.navigate(AppRoute.Settings.route) },
+                onOpenBusConfig = { navController.navigate(AppRoute.BusConfig.route) },
+                onOpenLocationPermission = { navController.navigate(AppRoute.LocationPermission.route) }
+            )
+        }
+
+        composable(AppRoute.BusConfig.route) {
+            if (!currentSession.isLoggedIn) {
+                LaunchedEffect(Unit) {
+                    navController.navigate(AppRoute.Login.route) {
+                        popUpTo(0)
+                    }
+                }
+            } else {
+                val busConfigViewModel: BusConfigViewModel = viewModel(factory = viewModelFactory)
+                BusConfigScreen(
+                    viewModel = busConfigViewModel,
+                    onBack = { navController.popBackStack(AppRoute.Dashboard.route, inclusive = false) }
+                )
+            }
+        }
+
+        composable(AppRoute.Settings.route) {
+            val settingsViewModel: SettingsViewModel = viewModel(factory = viewModelFactory)
+            SettingsScreen(
+                viewModel = settingsViewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(AppRoute.LocationPermission.route) {
+            if (!currentSession.isLoggedIn) {
+                LaunchedEffect(Unit) {
+                    navController.navigate(AppRoute.Login.route) {
+                        popUpTo(0)
+                    }
+                }
+            } else {
+                val permissionViewModel: LocationPermissionViewModel = viewModel(factory = viewModelFactory)
+                LocationPermissionScreen(
+                    viewModel = permissionViewModel,
+                    onBack = { navController.popBackStack(AppRoute.Dashboard.route, inclusive = false) }
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(currentSession.isLoggedIn) {
+        val targetRoute = if (currentSession.isLoggedIn) {
+            AppRoute.Dashboard.route
+        } else {
+            AppRoute.Login.route
+        }
+
+        val currentRoute = navController.currentDestination?.route
+        val isAllowedLoggedInRoute = currentRoute == AppRoute.Settings.route ||
+            currentRoute == AppRoute.BusConfig.route ||
+            currentRoute == AppRoute.LocationPermission.route
+        if (currentRoute != targetRoute && !isAllowedLoggedInRoute) {
+            navController.navigate(targetRoute) {
+                popUpTo(0)
+                launchSingleTop = true
+            }
+        }
+    }
+}
+
+private sealed class AppRoute(val route: String) {
+    data object Login : AppRoute("login")
+    data object Dashboard : AppRoute("dashboard")
+    data object Settings : AppRoute("settings")
+    data object BusConfig : AppRoute("bus_config")
+    data object LocationPermission : AppRoute("location_permission")
+}
+
+@Composable
+private fun LoadingScreen() {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator()
+    }
+}
+
+private fun appViewModelFactory(
+    settingsRepository: SettingsRepository,
+    sessionManager: SessionManager,
+    authRepository: AuthRepository,
+    busConfigRepository: BusConfigRepository,
+    locationRepository: LocationRepository,
+    locationBroadcastRepository: LocationBroadcastRepository,
+    locationServiceController: LocationServiceController,
+    deviceUtils: DeviceUtils
+): ViewModelProvider.Factory {
+    return object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return when {
+                modelClass.isAssignableFrom(LoginViewModel::class.java) -> {
+                    LoginViewModel(
+                        loginUseCase = LoginUseCase(authRepository),
+                        deviceUtils = deviceUtils
+                    ) as T
+                }
+
+                modelClass.isAssignableFrom(DashboardViewModel::class.java) -> {
+                    DashboardViewModel(
+                        context = deviceUtils.context,
+                        settingsRepository = settingsRepository,
+                        sessionManager = sessionManager,
+                        authRepository = authRepository,
+                        busConfigRepository = busConfigRepository,
+                        locationRepository = locationRepository,
+                        locationBroadcastRepository = locationBroadcastRepository,
+                        locationServiceController = locationServiceController
+                    ) as T
+                }
+
+                modelClass.isAssignableFrom(BusConfigViewModel::class.java) -> {
+                    BusConfigViewModel(
+                        busConfigRepository = busConfigRepository,
+                        sessionManager = sessionManager
+                    ) as T
+                }
+
+                modelClass.isAssignableFrom(SettingsViewModel::class.java) -> {
+                    SettingsViewModel(settingsRepository) as T
+                }
+
+                modelClass.isAssignableFrom(LocationPermissionViewModel::class.java) -> {
+                    LocationPermissionViewModel(deviceUtils.context) as T
+                }
+
+                else -> error("Unknown ViewModel class: ${modelClass.name}")
+            }
+        }
+    }
+}

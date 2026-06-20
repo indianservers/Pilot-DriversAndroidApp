@@ -1,0 +1,142 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "a5331f0d9f4a6714c0e66499ad1b31d7",
+    "entities": [
+      {
+        "tableName": "bus_config",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`busId` TEXT NOT NULL, `schoolCode` TEXT NOT NULL, `busNumber` TEXT NOT NULL, `routeId` TEXT, `routeName` TEXT, `capacity` INTEGER, `busType` TEXT NOT NULL, `driverId` TEXT, `driverMobile` TEXT, `helperName` TEXT, `helperMobile` TEXT, `emergencyContact` TEXT, `morningTripEnabled` INTEGER NOT NULL, `eveningTripEnabled` INTEGER NOT NULL, `locationUpdateIntervalSeconds` INTEGER NOT NULL, `minimumDistanceMeters` INTEGER NOT NULL, `stationaryUpdateIntervalSeconds` INTEGER NOT NULL, `heartbeatIntervalSeconds` INTEGER NOT NULL, `trackingMode` TEXT NOT NULL, `updatedAt` TEXT, `cachedAt` INTEGER NOT NULL, PRIMARY KEY(`busId`))",
+        "fields": [
+          {
+            "fieldPath": "busId",
+            "columnName": "busId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "schoolCode",
+            "columnName": "schoolCode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "busNumber",
+            "columnName": "busNumber",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "routeId",
+            "columnName": "routeId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "routeName",
+            "columnName": "routeName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "capacity",
+            "columnName": "capacity",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "busType",
+            "columnName": "busType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "driverId",
+            "columnName": "driverId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "driverMobile",
+            "columnName": "driverMobile",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "helperName",
+            "columnName": "helperName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "helperMobile",
+            "columnName": "helperMobile",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "emergencyContact",
+            "columnName": "emergencyContact",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "morningTripEnabled",
+            "columnName": "morningTripEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eveningTripEnabled",
+            "columnName": "eveningTripEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "locationUpdateIntervalSeconds",
+            "columnName": "locationUpdateIntervalSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "minimumDistanceMeters",
+            "columnName": "minimumDistanceMeters",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stationaryUpdateIntervalSeconds",
+            "columnName": "stationaryUpdateIntervalSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "heartbeatIntervalSeconds",
+            "columnName": "heartbeatIntervalSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trackingMode",
+            "columnName": "trackingMode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "cachedAt",
+            "columnName": "cachedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "busId"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a5331f0d9f4a6714c0e66499ad1b31d7')"
+    ]
+  }
+}
