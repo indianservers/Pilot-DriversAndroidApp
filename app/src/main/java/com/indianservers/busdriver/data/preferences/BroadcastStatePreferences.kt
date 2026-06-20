@@ -32,6 +32,8 @@ class BroadcastStatePreferences(context: Context) {
                 ?: BroadcastStatus.IDLE,
             isBroadcastingEnabled = preferences[BROADCASTING_ENABLED_KEY] ?: false,
             temporaryTripId = preferences[TEMPORARY_TRIP_ID_KEY],
+            activeServerTripId = preferences[ACTIVE_SERVER_TRIP_ID_KEY],
+            previousBroadcastingEnabledBeforePause = preferences[PREVIOUS_BROADCASTING_ENABLED_BEFORE_PAUSE_KEY] ?: false,
             lastSentLocation = buildLastSentLocation(preferences),
             lastSentAtMillis = preferences[LAST_SENT_AT_MILLIS_KEY],
             lastAttemptAtMillis = preferences[LAST_ATTEMPT_AT_MILLIS_KEY],
@@ -57,6 +59,29 @@ class BroadcastStatePreferences(context: Context) {
         val tripId = "LOCAL_TRIP_${busId}_${DateTimeUtils.formatForTripId(System.currentTimeMillis())}"
         dataStore.edit { it[TEMPORARY_TRIP_ID_KEY] = tripId }
         return tripId
+    }
+
+    suspend fun setActiveServerTripId(tripId: String) {
+        dataStore.edit {
+            it[ACTIVE_SERVER_TRIP_ID_KEY] = tripId
+            it.remove(TEMPORARY_TRIP_ID_KEY)
+        }
+    }
+
+    suspend fun getActiveServerTripId(): String? {
+        return dataStore.data.map { it[ACTIVE_SERVER_TRIP_ID_KEY] }.first()
+    }
+
+    suspend fun clearActiveServerTripId() {
+        dataStore.edit { it.remove(ACTIVE_SERVER_TRIP_ID_KEY) }
+    }
+
+    suspend fun setPreviousBroadcastingEnabledBeforePause(enabled: Boolean) {
+        dataStore.edit { it[PREVIOUS_BROADCASTING_ENABLED_BEFORE_PAUSE_KEY] = enabled }
+    }
+
+    suspend fun getPreviousBroadcastingEnabledBeforePause(): Boolean {
+        return dataStore.data.map { it[PREVIOUS_BROADCASTING_ENABLED_BEFORE_PAUSE_KEY] ?: false }.first()
     }
 
     suspend fun getCurrentSequenceNo(): Long {
@@ -141,6 +166,25 @@ class BroadcastStatePreferences(context: Context) {
         }
     }
 
+    suspend fun resetForServerTrip(busId: String, serverTripId: String) {
+        dataStore.edit {
+            it[ACTIVE_SERVER_TRIP_ID_KEY] = serverTripId
+            it.remove(TEMPORARY_TRIP_ID_KEY)
+            it[CURRENT_SEQUENCE_NO_KEY] = 0L
+            it.remove(LAST_SENT_LATITUDE_KEY)
+            it.remove(LAST_SENT_LONGITUDE_KEY)
+            it.remove(LAST_SENT_ACCURACY_KEY)
+            it.remove(LAST_SENT_RECORDED_AT_KEY)
+            it.remove(LAST_SENT_AT_MILLIS_KEY)
+            it.remove(LAST_ATTEMPT_AT_MILLIS_KEY)
+            it.remove(LAST_ACK_SEQUENCE_NO_KEY)
+            it.remove(LAST_ACK_SERVER_TIME_KEY)
+            it.remove(LAST_ACK_RECEIVED_AT_MILLIS_KEY)
+            it.remove(LAST_FAILURE_MESSAGE_KEY)
+            it[LAST_DECISION_REASON_KEY] = "Server trip $serverTripId active for bus $busId."
+        }
+    }
+
     suspend fun clearBroadcastState() {
         dataStore.edit { it.clear() }
     }
@@ -181,6 +225,8 @@ class BroadcastStatePreferences(context: Context) {
         val BROADCASTING_ENABLED_KEY = booleanPreferencesKey("broadcasting_enabled")
         val STATUS_KEY = stringPreferencesKey("broadcast_status")
         val TEMPORARY_TRIP_ID_KEY = stringPreferencesKey("temporary_trip_id")
+        val ACTIVE_SERVER_TRIP_ID_KEY = stringPreferencesKey("active_server_trip_id")
+        val PREVIOUS_BROADCASTING_ENABLED_BEFORE_PAUSE_KEY = booleanPreferencesKey("previous_broadcasting_enabled_before_pause")
         val CURRENT_SEQUENCE_NO_KEY = longPreferencesKey("current_sequence_no")
         val LAST_SENT_LATITUDE_KEY = doublePreferencesKey("last_sent_latitude")
         val LAST_SENT_LONGITUDE_KEY = doublePreferencesKey("last_sent_longitude")

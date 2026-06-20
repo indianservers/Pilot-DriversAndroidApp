@@ -4,6 +4,8 @@ data class BroadcastState(
     val status: BroadcastStatus = BroadcastStatus.IDLE,
     val isBroadcastingEnabled: Boolean = false,
     val temporaryTripId: String? = null,
+    val activeServerTripId: String? = null,
+    val previousBroadcastingEnabledBeforePause: Boolean = false,
     val lastSentLocation: BusLocation? = null,
     val lastSentAtMillis: Long? = null,
     val lastAttemptAtMillis: Long? = null,

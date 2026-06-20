@@ -399,7 +399,7 @@ Implemented:
 - Compact authenticated location update API
 - Smart throttling before network send
 - Monotonic persisted sequence numbers
-- Temporary local trip ID placeholder
+- Real server `trip_id` from the trip lifecycle API
 - Server acknowledgement persistence
 - Last sent location state
 - Broadcast enable/disable controls
@@ -426,7 +426,7 @@ Payload is compact and sent once per bus per throttled interval:
   "bus_id": "BUS001",
   "route_id": "ROUTE01",
   "driver_id": "D001",
-  "trip_id": "LOCAL_TRIP_BUS001_20260620_154520",
+  "trip_id": "TRIP_SERVER_12345",
   "latitude": 16.5062,
   "longitude": 80.648,
   "accuracy": 12.5,
@@ -482,15 +482,22 @@ Failures save:
 
 Failed updates are not queued in Phase 5. Offline queue and batch sync are planned for Phase 7.
 
-## Temporary Trip ID
+## Phase 6 Trip Lifecycle
 
-Until Phase 6 implements real trip lifecycle APIs, broadcasting uses:
+Phase 6 adds server-confirmed trip lifecycle management:
 
 ```text
-LOCAL_TRIP_{busId}_{yyyyMMdd_HHmmss}
+POST v1/trip/start
+POST v1/trip/pause
+POST v1/trip/resume
+POST v1/trip/stop
 ```
 
-This is a Phase 5 placeholder and must be replaced by server `trip_id` in Phase 6.
+Starting a trip requires the server to return a non-empty `trip_id`. The app stores the active trip locally in Room and uses only that server `trip_id` for normal location broadcasting.
+
+Pause disables broadcasting. Resume re-enables broadcasting only when it was enabled before pause and local tracking is still active. Stop disables broadcasting, stops local tracking, clears broadcast state, and marks the trip stopped locally.
+
+Broadcasting will not send when there is no active RUNNING trip with a server trip ID. Offline queue, batch sync, emergency alerts, parent app features, and route history upload remain outside Phase 6.
 
 ## Server-Driven Config
 
@@ -508,7 +515,7 @@ Dashboard now shows:
 - Current sequence number
 - Total sent/failed counts
 - Last failure
-- Temporary trip ID
+- Server trip ID
 
 Controls:
 
@@ -516,7 +523,7 @@ Controls:
 - Disable Server Broadcasting
 - Send Location Now
 
-Broadcasting can only be enabled after login, assigned bus, local tracking, and network readiness.
+Broadcasting can only be enabled after login, assigned bus, local tracking, network readiness, and an active RUNNING server-confirmed trip.
 
 ## Backend Scalability Notes
 
@@ -551,6 +558,267 @@ Broadcasting can only be enabled after login, assigned bus, local tracking, and 
 16. Confirm server-returned config updates dashboard tracking config.
 17. Confirm logout disables/clears broadcasting state.
 18. Confirm no trip lifecycle or offline queue APIs were added.
+
+## Phase 6 Scope
+
+Phase 6 replaces normal Phase 5 temporary trip IDs with a real server-generated `trip_id`.
+
+Implemented:
+
+- Trip lifecycle APIs for start, pause, resume, and stop
+- Trip DTOs, domain models, repository, use cases, and pure `TripStateMachine`
+- Room `TripEntity` and `TripDao` with `BusDriverDatabase` version `3`
+- Start Trip screen with trip type selection and readiness validation
+- Dashboard Trip Management section and pause/resume/stop controls
+- Active trip restoration from Room after app restart
+- Server-provided tracking config update from start-trip response
+- Broadcast integration requiring an active RUNNING trip with server `trip_id`
+
+Phase 6 does not implement offline trip action queue, offline location queue, batch sync, emergency alerts, route deviation, student pickup/drop, push notifications, parent app features, or payments/attendance.
+
+## Trip Lifecycle APIs
+
+All trip APIs use the saved Settings API URL through `DynamicRetrofitFactory` and authenticated Phase 2 headers.
+
+```text
+POST v1/trip/start
+POST v1/trip/pause
+POST v1/trip/resume
+POST v1/trip/stop
+```
+
+Start trip requires a successful server response with a non-blank `trip_id`. If the server does not return `trip_id`, the local trip is marked `FAILED` and broadcasting cannot start.
+
+Pause disables server broadcasting. Resume restores RUNNING state and can re-enable broadcasting only if broadcasting was enabled before pause and local tracking is still active. Stop requires server confirmation, then disables broadcasting, stops local tracking, clears broadcast state, and preserves the stopped trip record.
+
+HTTP 401 responses clear the authenticated session and disable/clear broadcast state.
+
+## Trip State Persistence
+
+`TripEntity` stores the local trip row, server trip ID, bus/route/driver identity, trip type, lifecycle status, timestamps, start/end locations, and optional total distance.
+
+Active trips are those in:
+
+```text
+STARTING, RUNNING, PAUSING, PAUSED, RESUMING, STOPPING
+```
+
+The dashboard observes the active trip from Room, so RUNNING or PAUSED state can be restored after app restart.
+
+## Trip State Machine
+
+Allowed transitions:
+
+```text
+NOT_STARTED -> STARTING
+STARTING -> RUNNING
+STARTING -> FAILED
+RUNNING -> PAUSING
+PAUSING -> PAUSED
+PAUSING -> FAILED
+PAUSED -> RESUMING
+RESUMING -> RUNNING
+RESUMING -> FAILED
+RUNNING -> STOPPING
+PAUSED -> STOPPING
+STOPPING -> STOPPED
+STOPPING -> FAILED
+FAILED -> NOT_STARTED
+```
+
+Invalid transitions are blocked: start while RUNNING or PAUSED, pause when not RUNNING, resume when not PAUSED, stop when NOT_STARTED or STOPPED, and broadcast when no active server trip ID exists.
+
+## Phase 6 Broadcast Rules
+
+Normal location broadcasting now uses only the server `trip_id` saved on successful start trip. `LocationBroadcastRepository` refuses to send when:
+
+- No active trip exists
+- The active trip has no server trip ID
+- The active trip is not RUNNING
+- Local tracking is inactive
+- Network is offline
+
+Starting a real trip resets sequence state for that server trip. Pause and stop disable broadcasting. Temporary `LOCAL_TRIP_*` IDs remain only as old preference helper code and are not used for normal Phase 6 broadcasting.
+
+## Testing Phase 6
+
+1. Login and confirm Settings API URL still applies.
+2. Confirm Bus Config and local tracking still work.
+3. Open Dashboard and confirm Trip Management appears.
+4. Open Start Trip, select Morning/Evening/Special, and start a trip.
+5. Confirm `/v1/trip/start` includes school, bus, route, driver, trip type, location, timestamp, and device ID.
+6. Confirm start fails if server does not return `trip_id`.
+7. Confirm successful start saves the server trip ID and dashboard shows RUNNING.
+8. Enable server broadcasting and confirm location updates use the real server trip ID.
+9. Pause trip and confirm `/v1/trip/pause` is called and broadcasting disables.
+10. Resume trip and confirm `/v1/trip/resume` is called.
+11. Stop trip and confirm `/v1/trip/stop` is called, broadcasting disables, and local tracking stops.
+12. Restart the app during RUNNING or PAUSED and confirm active trip state restores.
+13. Confirm invalid transitions are blocked.
+14. Confirm HTTP 401 clears the session.
+
+## Phase 6 Known Limitations
+
+- No offline trip action queue yet.
+- If stop trip API fails, the trip remains active locally.
+- No batch location sync yet.
+- No emergency alerts yet.
+- No parent app yet.
+- Total distance may be null until historical location queue is implemented in a later phase.
+
+## Phase 7 Scope
+
+Phase 7 adds reliable offline location sync for weak or unavailable internet while preserving the Phase 5 smart throttling and Phase 6 real server `trip_id` rules.
+
+Implemented:
+
+- Room `location_updates` queue for throttling-approved failed/offline location payloads
+- Room `sync_logs` table for batch sync results
+- Batch location sync API integration
+- `LocationQueueRepository` and `SyncRepository`
+- WorkManager `LocationSyncWorker`
+- Network-constrained one-time and periodic sync scheduling
+- Retry count handling with exponential WorkManager backoff
+- Dashboard Offline Sync section
+- Manual Sync Pending Now action
+- Cleanup for old synced and terminal failed/rejected records
+
+Phase 7 does not implement emergency alerts, parent app features, student attendance/pickup/drop, push notifications, route deviation, WebSocket/SSE/MQTT, offline trip action queue, or a full historical route viewer.
+
+## Offline Queue Tables
+
+Phase 7 updates `BusDriverDatabase` to version `4` with:
+
+- `LocationUpdateEntity` in `location_updates`
+- `SyncLogEntity` in `sync_logs`
+
+Queued records include school, bus, route, driver, real server trip ID, compact location fields, recorded time, sequence number, battery/network status, movement status, sync status, retry count, and last error. A unique index on `tripId + sequenceNo` prevents duplicate queued payloads.
+
+Debug builds still use destructive migration through the current Room builder. This remains acceptable for the current staged development flow and should be replaced with explicit migrations before production release.
+
+## Batch Location Sync API
+
+Endpoint:
+
+```text
+POST v1/bus/location/batch-update
+```
+
+The request sends one trip per batch:
+
+```json
+{
+  "school_code": "ABC123",
+  "bus_id": "BUS001",
+  "route_id": "ROUTE01",
+  "driver_id": "D001",
+  "trip_id": "TRIP20260620001",
+  "updates": [
+    {
+      "sequence_no": 101,
+      "latitude": 16.5062,
+      "longitude": 80.648,
+      "accuracy": 12.5,
+      "speed": 8.2,
+      "bearing": 180.0,
+      "altitude": 25.0,
+      "recorded_at": "2026-06-20T10:15:20Z",
+      "battery_percent": 76,
+      "network_type": "MOBILE",
+      "status": "moving",
+      "source": "driver_android_app"
+    }
+  ]
+}
+```
+
+If `accepted_sequence_numbers` is missing from a successful response, the batch is treated as ambiguous and marked failed with:
+
+```text
+Server did not return accepted sequence numbers.
+```
+
+Accepted sequence numbers become `SYNCED`, rejected sequence numbers become `REJECTED`, and unacknowledged sequence numbers become `FAILED`.
+
+## Phase 7 Sync Behavior
+
+The app queues only valid, throttling-approved payloads selected for sending. It does not upload every raw GPS point.
+
+Queueing happens only when:
+
+- A trip exists
+- The trip has a real server `trip_id`
+- Trip status is `RUNNING`
+- The location passed Phase 4 validation
+- The Phase 5 throttler selected the location for send
+- Network is unavailable, server is unavailable, or a retryable server response occurs
+
+Queueing does not happen when the trip is PAUSED, STOPPED, missing a server trip ID, the user is logged out, or the single-send response is a permanent validation rejection.
+
+WorkManager sync uses a connected-network constraint. One-time sync is scheduled when a record is queued, and periodic sync runs every 15 minutes as a fallback. Batch size is capped at 50 records and a batch never mixes multiple `trip_id` values.
+
+## Retry And Cleanup
+
+Defaults:
+
+- Batch size: 50
+- Max retry count: 5
+- WorkManager backoff: 30 seconds, 1 minute, 5 minutes, 15 minutes, 30 minutes
+- Delete `SYNCED` records older than 7 days
+- Delete terminal `FAILED` or `REJECTED` records older than 30 days after max retries
+- Delete sync logs older than 30 days
+
+Pending records are not automatically deleted during cleanup.
+
+## Dashboard Offline Sync
+
+Dashboard now shows:
+
+- Pending locations
+- Syncing count
+- Failed count
+- Rejected count
+- Last sync time
+- Last sync message
+- Sync Pending Now button
+- Cleanup Synced button
+
+Manual sync is enabled only when pending or failed records exist and network is connected.
+
+## Low-RAM Server Notes
+
+Phase 7 sends compact batches of 25 to 50 records and relies on `trip_id + sequence_no` for backend deduplication. It does not send full route history repeatedly.
+
+For large parent traffic, live parent views should read from a latest-location cache. Parent traffic should not poll the same location history table used for driver reliability sync.
+
+## Testing Phase 7
+
+1. Launch the app and confirm login still works.
+2. Confirm Settings API URL still applies.
+3. Confirm Bus Config, trip start/stop, local tracking, and smart broadcasting still work.
+4. Start a server-confirmed trip and enable local tracking/broadcasting.
+5. Disable internet during a RUNNING trip.
+6. Confirm throttling-approved locations are queued.
+7. Confirm Dashboard pending count increases.
+8. Restore internet and use Sync Pending Now.
+9. Confirm `POST v1/bus/location/batch-update` sends a compact payload with the real server trip ID.
+10. Confirm accepted records become `SYNCED`.
+11. Confirm rejected records become `REJECTED`.
+12. Confirm unacknowledged records become `FAILED`.
+13. Confirm retry count increments on failed sync.
+14. Confirm records are not retried past max retry count.
+15. Confirm app restart preserves pending records.
+16. Confirm no records are queued while trip is PAUSED, STOPPED, missing server trip ID, or logged out.
+17. Confirm HTTP 401 clears session as designed.
+
+## Phase 7 Known Limitations
+
+- Emergency alerts are not implemented yet.
+- Offline trip action queue is not implemented.
+- If trip stop fails offline, the driver must retry after network returns.
+- Parent App is not implemented.
+- Route deviation is not implemented.
+- Full route history viewer is not implemented.
 
 ## Planned Future Phases
 

@@ -24,13 +24,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.indianservers.busdriver.app.AppConstants
 import com.indianservers.busdriver.domain.model.LocationTrackingStatus
+import com.indianservers.busdriver.domain.model.TripStatus
+import com.indianservers.busdriver.ui.trip.TripControls
 
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
     onOpenSettings: () -> Unit,
     onOpenBusConfig: () -> Unit,
-    onOpenLocationPermission: () -> Unit
+    onOpenLocationPermission: () -> Unit,
+    onStartTrip: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val assignedBusNumber = uiState.assignedBusNumber
@@ -119,10 +122,59 @@ fun DashboardScreen(
                     DetailLine(label = "Stationary Interval", value = uiState.stationaryUpdateIntervalSeconds?.let { "$it seconds" } ?: "-")
                     DetailLine(label = "Heartbeat Interval", value = uiState.heartbeatIntervalSeconds?.let { "$it seconds" } ?: "-")
                     DetailLine(label = "Mode", value = uiState.trackingMode ?: "-")
-                    Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Trip management will be implemented in Phase 6.",
-                        style = MaterialTheme.typography.bodyMedium
+                        text = "Trip Management",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DetailLine("Status", uiState.tripStatus.name)
+                    DetailLine("Server Trip ID", uiState.serverTripId ?: "-")
+                    DetailLine("Trip Type", uiState.tripType?.name ?: "-")
+                    DetailLine("Started", uiState.startedAt ?: "-")
+                    DetailLine("Paused", uiState.pausedAt ?: "-")
+                    DetailLine("Resumed", uiState.resumedAt ?: "-")
+                    DetailLine("Stopped", uiState.stoppedAt ?: "-")
+                    val activeTrip = uiState.activeTrip
+                    DetailLine(
+                        "Start Location",
+                        if (activeTrip?.startLatitude != null && activeTrip.startLongitude != null) {
+                            "${activeTrip.startLatitude}, ${activeTrip.startLongitude}"
+                        } else {
+                            "-"
+                        }
+                    )
+                    DetailLine(
+                        "End Location",
+                        if (activeTrip?.endLatitude != null && activeTrip.endLongitude != null) {
+                            "${activeTrip.endLatitude}, ${activeTrip.endLongitude}"
+                        } else {
+                            "-"
+                        }
+                    )
+                    DetailLine(
+                        "Total Distance",
+                        activeTrip?.totalDistanceMeters?.let { "$it meters" } ?: "-"
+                    )
+                    uiState.tripMessage?.let {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = it, color = MaterialTheme.colorScheme.primary)
+                    }
+                    uiState.tripError?.let {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = it, color = MaterialTheme.colorScheme.error)
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TripControls(
+                        tripStatus = uiState.tripStatus,
+                        isActionInProgress = uiState.isTripActionInProgress,
+                        onStart = onStartTrip,
+                        onPause = viewModel::pauseTrip,
+                        onResume = viewModel::resumeTrip,
+                        onStop = viewModel::stopTrip
                     )
                 }
             }
@@ -187,12 +239,66 @@ fun DashboardScreen(
                     DetailLine("Total Sent", uiState.totalSentCount.toString())
                     DetailLine("Total Failed", uiState.totalFailedCount.toString())
                     DetailLine("Last Failure", uiState.lastBroadcastFailure ?: "-")
-                    DetailLine("Temporary Trip ID", uiState.temporaryTripId ?: "-")
+                    DetailLine("Server Trip ID", uiState.activeServerTripId ?: uiState.serverTripId ?: "-")
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Temporary local trip ID used until Phase 6 trip API is implemented.",
+                        text = "Broadcasting sends only when a server-confirmed trip is RUNNING.",
                         style = MaterialTheme.typography.bodyMedium
                     )
+                }
+            }
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Offline Sync",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DetailLine("Pending Locations", uiState.pendingSyncCount.toString())
+                    DetailLine("Syncing", uiState.syncingCount.toString())
+                    DetailLine("Failed", uiState.failedSyncCount.toString())
+                    DetailLine("Rejected", uiState.rejectedSyncCount.toString())
+                    DetailLine("Last Sync", uiState.lastSyncAtMillis?.toString() ?: "-")
+                    DetailLine("Last Sync Message", uiState.lastSyncMessage ?: "-")
+                    if (uiState.networkStatus?.isConnected == false &&
+                        (uiState.pendingSyncCount + uiState.failedSyncCount) > 0
+                    ) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Network unavailable. Sync will retry when internet returns.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    uiState.syncMessage?.let {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = it, color = MaterialTheme.colorScheme.primary)
+                    }
+                    uiState.syncError?.let {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = it, color = MaterialTheme.colorScheme.error)
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = viewModel::syncPendingNow,
+                            enabled = !uiState.isManualSyncRunning &&
+                                (uiState.pendingSyncCount + uiState.failedSyncCount) > 0 &&
+                                uiState.networkStatus?.isConnected == true,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (uiState.isManualSyncRunning) "Syncing..." else "Sync Pending Now")
+                        }
+                        OutlinedButton(
+                            onClick = viewModel::cleanupSyncedRecords,
+                            enabled = !uiState.isManualSyncRunning,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Cleanup Synced")
+                        }
+                    }
                 }
             }
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
@@ -312,6 +418,8 @@ fun DashboardScreen(
                     enabled = uiState.isLoggedIn &&
                         !assignedBusNumber.isNullOrBlank() &&
                         uiState.isLocalTrackingActive &&
+                        uiState.tripStatus == TripStatus.RUNNING &&
+                        !uiState.serverTripId.isNullOrBlank() &&
                         uiState.networkStatus?.isConnected == true &&
                         !uiState.isBroadcastingEnabled,
                     modifier = Modifier.weight(1f)
@@ -330,6 +438,8 @@ fun DashboardScreen(
                 onClick = viewModel::sendLocationNow,
                 enabled = uiState.isLoggedIn &&
                     !assignedBusNumber.isNullOrBlank() &&
+                    uiState.tripStatus == TripStatus.RUNNING &&
+                    !uiState.serverTripId.isNullOrBlank() &&
                     uiState.lastKnownLocation != null &&
                     uiState.networkStatus?.isConnected == true,
                 modifier = Modifier.fillMaxWidth()

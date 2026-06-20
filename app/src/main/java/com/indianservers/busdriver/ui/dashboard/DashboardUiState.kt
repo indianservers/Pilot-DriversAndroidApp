@@ -7,6 +7,9 @@ import com.indianservers.busdriver.domain.model.BusLocation
 import com.indianservers.busdriver.domain.model.GpsStatus
 import com.indianservers.busdriver.domain.model.LocationTrackingStatus
 import com.indianservers.busdriver.domain.model.NetworkStatus
+import com.indianservers.busdriver.domain.model.Trip
+import com.indianservers.busdriver.domain.model.TripStatus
+import com.indianservers.busdriver.domain.model.TripType
 
 data class DashboardUiState(
     val isLoggedIn: Boolean = false,
@@ -39,7 +42,7 @@ data class DashboardUiState(
     val lastLocationValidationMessage: String? = null,
     val batteryStatus: BatteryStatus? = null,
     val networkStatus: NetworkStatus? = null,
-    val phase4Notice: String = "Phase 5: Location is now sent to backend only when smart throttling allows. Trip lifecycle APIs will be added in Phase 6.",
+    val phase4Notice: String = "Phase 7: Failed or offline location updates are now queued locally and synced using compact batch API.",
     val isBroadcastingEnabled: Boolean = false,
     val broadcastStatus: BroadcastStatus = BroadcastStatus.IDLE,
     val lastBroadcastDecisionReason: String? = null,
@@ -53,6 +56,27 @@ data class DashboardUiState(
     val totalFailedCount: Long = 0L,
     val lastBroadcastFailure: String? = null,
     val temporaryTripId: String? = null,
+    val activeServerTripId: String? = null,
+    val activeTrip: Trip? = null,
+    val tripStatus: TripStatus = TripStatus.NOT_STARTED,
+    val serverTripId: String? = null,
+    val tripType: TripType? = null,
+    val startedAt: String? = null,
+    val pausedAt: String? = null,
+    val resumedAt: String? = null,
+    val stoppedAt: String? = null,
+    val isTripActionInProgress: Boolean = false,
+    val tripMessage: String? = null,
+    val tripError: String? = null,
+    val pendingSyncCount: Int = 0,
+    val failedSyncCount: Int = 0,
+    val syncingCount: Int = 0,
+    val rejectedSyncCount: Int = 0,
+    val lastSyncAtMillis: Long? = null,
+    val lastSyncMessage: String? = null,
+    val isManualSyncRunning: Boolean = false,
+    val syncError: String? = null,
+    val syncMessage: String? = null,
     val isLoggingOut: Boolean = false,
     val message: String? = null,
     val error: String? = null

@@ -2,6 +2,7 @@ package com.indianservers.busdriver.data.repository
 
 import android.content.Context
 import com.indianservers.busdriver.data.preferences.BroadcastStatePreferences
+import com.indianservers.busdriver.data.local.dao.TripDao
 import com.indianservers.busdriver.data.remote.api.LocationBroadcastApiService
 import com.indianservers.busdriver.data.remote.dto.LocationUpdateRequestDto
 import com.indianservers.busdriver.data.remote.dto.LocationUpdateResponseDto
@@ -15,6 +16,8 @@ import com.indianservers.busdriver.domain.model.BusLocation
 import com.indianservers.busdriver.domain.model.LocationBroadcastPayload
 import com.indianservers.busdriver.domain.model.TrackingConfig
 import com.indianservers.busdriver.domain.model.TrackingMode
+import com.indianservers.busdriver.domain.model.TripStatus
+import com.indianservers.busdriver.service.sync.NetworkSyncScheduler
 import com.indianservers.busdriver.utils.BatteryUtils
 import com.indianservers.busdriver.utils.DateTimeUtils
 import com.indianservers.busdriver.utils.LocationThrottler
@@ -30,7 +33,10 @@ class LocationBroadcastRepository(
     private val dynamicRetrofitFactory: DynamicRetrofitFactory,
     private val sessionManager: com.indianservers.busdriver.data.preferences.SessionManager,
     private val busConfigRepository: BusConfigRepository,
+    private val tripDao: TripDao,
     private val locationRepository: LocationRepository,
+    private val locationQueueRepository: LocationQueueRepository,
+    private val networkSyncScheduler: NetworkSyncScheduler,
     private val broadcastStatePreferences: BroadcastStatePreferences,
     private val sequenceNumberGenerator: SequenceNumberGenerator,
     private val locationThrottler: LocationThrottler
@@ -47,16 +53,21 @@ class LocationBroadcastRepository(
         if (!session.isLoggedIn) return ApiResult.Error("Please login before enabling broadcasting.")
         val assignedBus = session.assignedBuses.firstOrNull()
             ?: return ApiResult.Error("No bus assigned. Please contact school/admin.")
+        val activeTrip = tripDao.getActiveTrip(assignedBus.busId)
+        val serverTripId = activeTrip?.serverTripId
+        if (activeTrip?.status != TripStatus.RUNNING.name || serverTripId.isNullOrBlank()) {
+            return ApiResult.Error("Start a running server-confirmed trip before enabling broadcasting.")
+        }
         if (!locationRepository.isTrackingActiveFlow.first()) {
             return ApiResult.Error("Start local tracking before enabling server broadcasting.")
         }
         val network = NetworkUtils.getNetworkStatus(context)
         if (!network.isConnected) {
             broadcastStatePreferences.saveStatus(BroadcastStatus.OFFLINE)
-            return ApiResult.Error("Network unavailable. Location not sent. Offline queue will be added in Phase 7.")
+            return ApiResult.Error("Network unavailable. Broadcasting will queue approved updates when tracking runs.")
         }
 
-        broadcastStatePreferences.getOrCreateTemporaryTripId(assignedBus.busId)
+        broadcastStatePreferences.setActiveServerTripId(serverTripId)
         broadcastStatePreferences.setBroadcastingEnabled(true)
         return ApiResult.Success(Unit)
     }
@@ -72,21 +83,27 @@ class LocationBroadcastRepository(
         }
         val assignedBus = session.assignedBuses.firstOrNull()
             ?: return ApiResult.Error("No bus assigned. Please contact school/admin.")
+        val activeTrip = tripDao.getActiveTrip(assignedBus.busId)
+        val serverTripId = activeTrip?.serverTripId
+        if (activeTrip == null || serverTripId.isNullOrBlank()) {
+            broadcastStatePreferences.setBroadcastingEnabled(false)
+            broadcastStatePreferences.saveDecisionReason("No active server trip. Location not broadcast.")
+            return ApiResult.Success(BroadcastDecision.DoNotSend("No active server trip."))
+        }
+        if (activeTrip.status != TripStatus.RUNNING.name) {
+            broadcastStatePreferences.setBroadcastingEnabled(false)
+            broadcastStatePreferences.saveDecisionReason("Trip is ${activeTrip.status}. Location not broadcast.")
+            return ApiResult.Success(BroadcastDecision.DoNotSend("Trip is not running."))
+        }
         if (!locationRepository.isTrackingActiveFlow.first()) {
             broadcastStatePreferences.saveDecisionReason("Local tracking is not active.")
             return ApiResult.Success(BroadcastDecision.DoNotSend("Local tracking is not active."))
         }
 
         val broadcastState = broadcastStateFlow.first()
-        val network = NetworkUtils.getNetworkStatus(context)
-        if (!network.isConnected) {
-            broadcastStatePreferences.saveStatus(BroadcastStatus.OFFLINE)
-            broadcastStatePreferences.saveDecisionReason("Network unavailable. Location not sent. Offline queue will be added in Phase 7.")
-            return ApiResult.Success(BroadcastDecision.DoNotSend("Network offline."))
-        }
-
         val cachedConfig = busConfigRepository.getCachedBusConfig(assignedBus.busId)
         val trackingConfig = cachedConfig?.trackingConfig ?: TrackingConfig.Default
+        val network = NetworkUtils.getNetworkStatus(context)
         val decision = locationThrottler.shouldBroadcast(
             newLocation = location,
             lastSentLocation = broadcastState.lastSentLocation,
@@ -106,19 +123,27 @@ class LocationBroadcastRepository(
         }
 
         val sequenceNo = sequenceNumberGenerator.nextSequenceNo()
-        val tripId = broadcastStatePreferences.getOrCreateTemporaryTripId(assignedBus.busId)
+        broadcastStatePreferences.setActiveServerTripId(serverTripId)
         val payload = LocationBroadcastPayload(
             schoolCode = session.schoolCode.orEmpty(),
             busId = assignedBus.busId,
             routeId = assignedBus.routeId,
             driverId = session.driver?.driverId.orEmpty(),
-            tripId = tripId,
+            tripId = serverTripId,
             location = location,
             sequenceNo = sequenceNo,
             batteryPercent = BatteryUtils.getBatteryStatus(context).batteryPercent,
             networkType = network.type,
             movementStatus = LocationUtils.getMovementStatus(location)
         )
+
+        if (!network.isConnected) {
+            val message = "Network unavailable. Location queued for sync."
+            queuePayload(payload, message)
+            broadcastStatePreferences.saveStatus(BroadcastStatus.OFFLINE)
+            broadcastStatePreferences.saveDecisionReason(message)
+            return ApiResult.Success(BroadcastDecision.DoNotSend(message))
+        }
 
         return when (val result = sendPayload(payload)) {
             is ApiResult.Success -> ApiResult.Success(decision)
@@ -157,8 +182,12 @@ class LocationBroadcastRepository(
             }
 
             if (!response.isSuccessful) {
-                val message = if (response.code() in 500..599) {
-                    "Server error. Location not sent."
+                val shouldQueue = response.code() in 500..599 ||
+                    response.code() == 408 ||
+                    response.code() == 429
+                val message = if (shouldQueue) {
+                    queuePayload(payload, "Server unavailable. Location queued for retry.")
+                    "Server unavailable. Location queued for retry."
                 } else {
                     "Location update failed with code ${response.code()}."
                 }
@@ -188,16 +217,23 @@ class LocationBroadcastRepository(
             broadcastStatePreferences.saveAck(ack)
             ApiResult.Success(ack)
         } catch (exception: IOException) {
-            val message = "Server unavailable. Location not sent."
+            val message = "Server unavailable. Location queued for retry."
+            queuePayload(payload, message)
             broadcastStatePreferences.saveFailure(message)
             broadcastStatePreferences.incrementFailedCount()
             ApiResult.Error(message, throwable = exception)
         } catch (exception: Exception) {
             val message = exception.message ?: "Location broadcast failed."
+            queuePayload(payload, "Server unavailable. Location queued for retry.")
             broadcastStatePreferences.saveFailure(message)
             broadcastStatePreferences.incrementFailedCount()
             ApiResult.Error(message, throwable = exception)
         }
+    }
+
+    private suspend fun queuePayload(payload: LocationBroadcastPayload, reason: String) {
+        locationQueueRepository.enqueueFromBroadcastPayload(payload, reason)
+        networkSyncScheduler.scheduleOneTimeSync()
     }
 
     private suspend fun applyServerTrackingConfig(

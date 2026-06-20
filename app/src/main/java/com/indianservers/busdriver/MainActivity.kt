@@ -9,6 +9,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.indianservers.busdriver.data.local.database.BusDriverDatabase
+import com.indianservers.busdriver.app.ServiceLocator
 import com.indianservers.busdriver.data.preferences.SettingsPreferences
 import com.indianservers.busdriver.data.preferences.BroadcastStatePreferences
 import com.indianservers.busdriver.data.preferences.SessionManager
@@ -20,13 +21,18 @@ import com.indianservers.busdriver.data.repository.AuthRepository
 import com.indianservers.busdriver.data.repository.BusConfigRepository
 import com.indianservers.busdriver.data.repository.LocationRepository
 import com.indianservers.busdriver.data.repository.LocationBroadcastRepository
+import com.indianservers.busdriver.data.repository.LocationQueueRepository
 import com.indianservers.busdriver.data.repository.SettingsRepository
+import com.indianservers.busdriver.data.repository.SyncRepository
+import com.indianservers.busdriver.data.repository.TripRepository
 import com.indianservers.busdriver.security.DataStoreSecureStoragePlaceholder
 import com.indianservers.busdriver.service.location.LocationServiceController
+import com.indianservers.busdriver.service.sync.NetworkSyncScheduler
 import com.indianservers.busdriver.ui.main.AppNavigation
 import com.indianservers.busdriver.utils.DeviceUtils
 import com.indianservers.busdriver.utils.LocationThrottler
 import com.indianservers.busdriver.utils.SequenceNumberGenerator
+import com.indianservers.busdriver.utils.TripStateMachine
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,15 +85,46 @@ class MainActivity : ComponentActivity() {
             trackingStatePreferences = trackingStatePreferences,
             locationServiceController = locationServiceController
         )
+        val locationQueueRepository = LocationQueueRepository(
+            locationUpdateDao = database.locationUpdateDao(),
+            syncLogDao = database.syncLogDao()
+        )
+        val networkSyncScheduler = NetworkSyncScheduler(applicationContext)
+        val syncRepository = SyncRepository(
+            context = applicationContext,
+            dynamicRetrofitFactory = dynamicRetrofitFactory,
+            locationQueueRepository = locationQueueRepository,
+            sessionManager = sessionManager
+        )
+        ServiceLocator.initialize(
+            locationQueueRepository = locationQueueRepository,
+            syncRepository = syncRepository,
+            networkSyncScheduler = networkSyncScheduler
+        )
+        networkSyncScheduler.schedulePeriodicSync()
         val locationBroadcastRepository = LocationBroadcastRepository(
             context = applicationContext,
             dynamicRetrofitFactory = dynamicRetrofitFactory,
             sessionManager = sessionManager,
             busConfigRepository = busConfigRepository,
+            tripDao = database.tripDao(),
             locationRepository = locationRepository,
+            locationQueueRepository = locationQueueRepository,
+            networkSyncScheduler = networkSyncScheduler,
             broadcastStatePreferences = broadcastStatePreferences,
             sequenceNumberGenerator = SequenceNumberGenerator(broadcastStatePreferences),
             locationThrottler = LocationThrottler()
+        )
+        val tripRepository = TripRepository(
+            dynamicRetrofitFactory = dynamicRetrofitFactory,
+            sessionManager = sessionManager,
+            tripDao = database.tripDao(),
+            busConfigRepository = busConfigRepository,
+            locationRepository = locationRepository,
+            locationBroadcastRepository = locationBroadcastRepository,
+            broadcastStatePreferences = broadcastStatePreferences,
+            deviceUtils = deviceUtils,
+            tripStateMachine = TripStateMachine()
         )
 
         enableEdgeToEdge()
@@ -101,6 +138,9 @@ class MainActivity : ComponentActivity() {
                         busConfigRepository = busConfigRepository,
                         locationRepository = locationRepository,
                         locationBroadcastRepository = locationBroadcastRepository,
+                        locationQueueRepository = locationQueueRepository,
+                        syncRepository = syncRepository,
+                        tripRepository = tripRepository,
                         locationServiceController = locationServiceController,
                         deviceUtils = deviceUtils
                     )

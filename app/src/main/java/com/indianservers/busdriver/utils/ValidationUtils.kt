@@ -3,6 +3,7 @@ package com.indianservers.busdriver.utils
 import android.net.Uri
 import com.indianservers.busdriver.domain.model.BusConfig
 import com.indianservers.busdriver.domain.model.LoginCredentials
+import com.indianservers.busdriver.domain.model.TripType
 
 object ValidationUtils {
     fun normalizeBaseUrl(url: String): String {
@@ -107,6 +108,23 @@ object ValidationUtils {
 
         return Result.success(config)
     }
+
+    fun validateStartTripReadiness(
+        isLoggedIn: Boolean,
+        hasAssignedBus: Boolean,
+        hasLocationPermission: Boolean,
+        gpsEnabled: Boolean,
+        hasActiveTrip: Boolean
+    ): Result<Unit> {
+        if (!isLoggedIn) return Result.failure(IllegalStateException("Please login before starting trip."))
+        if (!hasAssignedBus) return Result.failure(IllegalStateException("No bus assigned. Please contact school/admin."))
+        if (!hasLocationPermission) return Result.failure(IllegalStateException("Location permission is required before starting trip."))
+        if (!gpsEnabled) return Result.failure(IllegalStateException("Please enable GPS before starting trip."))
+        if (hasActiveTrip) return Result.failure(IllegalStateException("A trip is already active for this bus."))
+        return Result.success(Unit)
+    }
+
+    fun validateTripType(type: TripType): Result<TripType> = Result.success(type)
 
     private fun digitsOnly(value: String): String = value.filter { it.isDigit() }
 }

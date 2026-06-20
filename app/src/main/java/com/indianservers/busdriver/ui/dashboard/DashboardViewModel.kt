@@ -10,9 +10,14 @@ import com.indianservers.busdriver.data.repository.AuthRepository
 import com.indianservers.busdriver.data.repository.BusConfigRepository
 import com.indianservers.busdriver.data.repository.LocationRepository
 import com.indianservers.busdriver.data.repository.LocationBroadcastRepository
+import com.indianservers.busdriver.data.repository.LocationQueueRepository
 import com.indianservers.busdriver.data.repository.SettingsRepository
+import com.indianservers.busdriver.data.repository.SyncRepository
+import com.indianservers.busdriver.data.repository.TripRepository
 import com.indianservers.busdriver.domain.model.LocationTrackingStatus
 import com.indianservers.busdriver.domain.model.LocationValidationResult
+import com.indianservers.busdriver.domain.model.SyncSummary
+import com.indianservers.busdriver.domain.model.TripStatus
 import com.indianservers.busdriver.service.location.LocationServiceController
 import com.indianservers.busdriver.service.location.LocationUpdateManager
 import com.indianservers.busdriver.utils.BatteryUtils
@@ -43,17 +48,31 @@ class DashboardViewModel(
     private val busConfigRepository: BusConfigRepository,
     private val locationRepository: LocationRepository,
     private val locationBroadcastRepository: LocationBroadcastRepository,
+    private val locationQueueRepository: LocationQueueRepository,
+    private val syncRepository: SyncRepository,
+    private val tripRepository: TripRepository,
     private val locationServiceController: LocationServiceController
 ) : ViewModel() {
     private val logoutState = MutableStateFlow(LogoutState())
     private val busConfigState = MutableStateFlow(BusConfigState())
     private val locationUiState = MutableStateFlow(LocationUiState())
+    private val tripUiState = MutableStateFlow(TripUiState())
+    private val syncUiState = MutableStateFlow(SyncUiState())
     private val refreshedBusIds = mutableSetOf<String>()
 
     private val observedBusConfig = sessionManager.sessionFlow.flatMapLatest { session ->
         val busId = session.assignedBuses.firstOrNull()?.busId
         if (session.isLoggedIn && busId != null) {
             busConfigRepository.observeBusConfig(busId)
+        } else {
+            flowOf(null)
+        }
+    }
+
+    private val observedActiveTrip = sessionManager.sessionFlow.flatMapLatest { session ->
+        val busId = session.assignedBuses.firstOrNull()?.busId
+        if (session.isLoggedIn && busId != null) {
+            tripRepository.observeActiveTrip(busId)
         } else {
             flowOf(null)
         }
@@ -67,8 +86,12 @@ class DashboardViewModel(
         locationRepository.lastKnownLocationFlow,
         LocationUpdateManager.trackingStatusFlow,
         locationBroadcastRepository.broadcastStateFlow,
+        observedActiveTrip,
+        locationQueueRepository.observeSyncSummary(),
         locationUiState.asStateFlow(),
         logoutState.asStateFlow(),
+        tripUiState.asStateFlow(),
+        syncUiState.asStateFlow(),
         busConfigState.asStateFlow()
     ) { values ->
         val session = values[0] as com.indianservers.busdriver.domain.model.DriverSession
@@ -78,9 +101,13 @@ class DashboardViewModel(
         val lastKnownLocation = values[4] as com.indianservers.busdriver.domain.model.BusLocation?
         val serviceStatus = values[5] as LocationTrackingStatus
         val broadcastState = values[6] as com.indianservers.busdriver.domain.model.BroadcastState
-        val locationState = values[7] as LocationUiState
-        val logout = values[8] as LogoutState
-        val configState = values[9] as BusConfigState
+        val activeTrip = values[7] as com.indianservers.busdriver.domain.model.Trip?
+        val syncSummary = values[8] as SyncSummary
+        val locationState = values[9] as LocationUiState
+        val logout = values[10] as LogoutState
+        val tripState = values[11] as TripUiState
+        val syncState = values[12] as SyncUiState
+        val configState = values[13] as BusConfigState
         val assignedBus = session.assignedBuses.firstOrNull()
         val trackingConfig = busConfig?.trackingConfig
         val computedTrackingStatus = when {
@@ -136,9 +163,30 @@ class DashboardViewModel(
             totalFailedCount = broadcastState.totalFailedCount,
             lastBroadcastFailure = broadcastState.lastFailureMessage,
             temporaryTripId = broadcastState.temporaryTripId,
+            activeServerTripId = broadcastState.activeServerTripId,
+            activeTrip = activeTrip,
+            tripStatus = activeTrip?.status ?: TripStatus.NOT_STARTED,
+            serverTripId = activeTrip?.serverTripId,
+            tripType = activeTrip?.tripType,
+            startedAt = activeTrip?.startedAt,
+            pausedAt = activeTrip?.pausedAt,
+            resumedAt = activeTrip?.resumedAt,
+            stoppedAt = activeTrip?.stoppedAt,
+            isTripActionInProgress = tripState.isActionInProgress,
+            tripMessage = tripState.message,
+            tripError = tripState.error,
+            pendingSyncCount = syncSummary.pendingCount,
+            failedSyncCount = syncSummary.failedCount,
+            syncingCount = syncSummary.syncingCount,
+            rejectedSyncCount = syncSummary.rejectedCount,
+            lastSyncAtMillis = syncSummary.lastSyncAtMillis,
+            lastSyncMessage = syncSummary.lastSyncMessage,
+            isManualSyncRunning = syncState.isManualSyncRunning,
+            syncMessage = syncState.message,
+            syncError = syncState.error,
             isLoggingOut = logout.isLoggingOut,
             message = logout.message,
-            error = logout.error ?: configState.error ?: locationState.error
+            error = logout.error ?: configState.error ?: locationState.error ?: tripState.error ?: syncState.error
         )
     }.stateIn(
         scope = viewModelScope,
@@ -216,6 +264,8 @@ class DashboardViewModel(
     fun clearMessages() {
         logoutState.update { it.copy(message = null, error = null) }
         busConfigState.update { it.copy(message = null, error = null) }
+        tripUiState.update { it.copy(message = null, error = null) }
+        syncUiState.update { it.copy(message = null, error = null) }
         clearLocationMessage()
     }
 
@@ -334,6 +384,57 @@ class DashboardViewModel(
         }
     }
 
+    fun pauseTrip() {
+        viewModelScope.launch {
+            tripUiState.update { it.copy(isActionInProgress = true, error = null, message = null) }
+            when (val result = tripRepository.pauseTrip()) {
+                is ApiResult.Success -> {
+                    tripUiState.update {
+                        it.copy(isActionInProgress = false, message = result.data.message ?: "Trip paused.", error = null)
+                    }
+                }
+                is ApiResult.Error -> {
+                    tripUiState.update { it.copy(isActionInProgress = false, error = result.message, message = null) }
+                }
+                ApiResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun resumeTrip() {
+        viewModelScope.launch {
+            tripUiState.update { it.copy(isActionInProgress = true, error = null, message = null) }
+            when (val result = tripRepository.resumeTrip()) {
+                is ApiResult.Success -> {
+                    tripUiState.update {
+                        it.copy(isActionInProgress = false, message = result.data.message ?: "Trip resumed.", error = null)
+                    }
+                }
+                is ApiResult.Error -> {
+                    tripUiState.update { it.copy(isActionInProgress = false, error = result.message, message = null) }
+                }
+                ApiResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun stopTrip() {
+        viewModelScope.launch {
+            tripUiState.update { it.copy(isActionInProgress = true, error = null, message = null) }
+            when (val result = tripRepository.stopTrip(uiState.value.lastKnownLocation, null)) {
+                is ApiResult.Success -> {
+                    tripUiState.update {
+                        it.copy(isActionInProgress = false, message = result.data.message ?: "Trip stopped.", error = null)
+                    }
+                }
+                is ApiResult.Error -> {
+                    tripUiState.update { it.copy(isActionInProgress = false, error = result.message, message = null) }
+                }
+                ApiResult.Loading -> Unit
+            }
+        }
+    }
+
     fun disableServerBroadcasting() {
         viewModelScope.launch {
             locationBroadcastRepository.setBroadcastingEnabled(false)
@@ -366,6 +467,42 @@ class DashboardViewModel(
         }
     }
 
+    fun syncPendingNow() {
+        viewModelScope.launch {
+            syncUiState.update { it.copy(isManualSyncRunning = true, message = null, error = null) }
+            when (val result = syncRepository.syncPendingLocations()) {
+                is ApiResult.Success -> {
+                    syncUiState.update {
+                        it.copy(
+                            isManualSyncRunning = false,
+                            message = result.data.message ?: "Pending locations synced.",
+                            error = null
+                        )
+                    }
+                }
+                is ApiResult.Error -> {
+                    syncUiState.update {
+                        it.copy(isManualSyncRunning = false, message = null, error = result.message)
+                    }
+                }
+                ApiResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun cleanupSyncedRecords() {
+        viewModelScope.launch {
+            val deleted = locationQueueRepository.cleanupOldRecords()
+            syncUiState.update {
+                it.copy(message = "Cleanup complete. Removed $deleted old sync records.", error = null)
+            }
+        }
+    }
+
+    fun clearSyncMessages() {
+        syncUiState.update { it.copy(message = null, error = null) }
+    }
+
     private data class LogoutState(
         val isLoggingOut: Boolean = false,
         val message: String? = null,
@@ -384,6 +521,18 @@ class DashboardViewModel(
         val validationMessage: String? = null,
         val batteryStatus: com.indianservers.busdriver.domain.model.BatteryStatus? = null,
         val networkStatus: com.indianservers.busdriver.domain.model.NetworkStatus? = null,
+        val error: String? = null
+    )
+
+    private data class TripUiState(
+        val isActionInProgress: Boolean = false,
+        val message: String? = null,
+        val error: String? = null
+    )
+
+    private data class SyncUiState(
+        val isManualSyncRunning: Boolean = false,
+        val message: String? = null,
         val error: String? = null
     )
 }

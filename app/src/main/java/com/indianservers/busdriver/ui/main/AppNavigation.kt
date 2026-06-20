@@ -20,7 +20,10 @@ import com.indianservers.busdriver.data.repository.AuthRepository
 import com.indianservers.busdriver.data.repository.BusConfigRepository
 import com.indianservers.busdriver.data.repository.LocationRepository
 import com.indianservers.busdriver.data.repository.LocationBroadcastRepository
+import com.indianservers.busdriver.data.repository.LocationQueueRepository
 import com.indianservers.busdriver.data.repository.SettingsRepository
+import com.indianservers.busdriver.data.repository.SyncRepository
+import com.indianservers.busdriver.data.repository.TripRepository
 import com.indianservers.busdriver.domain.usecase.LoginUseCase
 import com.indianservers.busdriver.service.location.LocationServiceController
 import com.indianservers.busdriver.ui.busconfig.BusConfigScreen
@@ -33,6 +36,8 @@ import com.indianservers.busdriver.ui.permissions.LocationPermissionScreen
 import com.indianservers.busdriver.ui.permissions.LocationPermissionViewModel
 import com.indianservers.busdriver.ui.settings.SettingsScreen
 import com.indianservers.busdriver.ui.settings.SettingsViewModel
+import com.indianservers.busdriver.ui.trip.StartTripScreen
+import com.indianservers.busdriver.ui.trip.StartTripViewModel
 import com.indianservers.busdriver.utils.DeviceUtils
 
 @Composable
@@ -43,6 +48,9 @@ fun AppNavigation(
     busConfigRepository: BusConfigRepository,
     locationRepository: LocationRepository,
     locationBroadcastRepository: LocationBroadcastRepository,
+    locationQueueRepository: LocationQueueRepository,
+    syncRepository: SyncRepository,
+    tripRepository: TripRepository,
     locationServiceController: LocationServiceController,
     deviceUtils: DeviceUtils
 ) {
@@ -62,6 +70,9 @@ fun AppNavigation(
         busConfigRepository = busConfigRepository,
         locationRepository = locationRepository,
         locationBroadcastRepository = locationBroadcastRepository,
+        locationQueueRepository = locationQueueRepository,
+        syncRepository = syncRepository,
+        tripRepository = tripRepository,
         locationServiceController = locationServiceController,
         deviceUtils = deviceUtils
     )
@@ -89,7 +100,8 @@ fun AppNavigation(
                 viewModel = dashboardViewModel,
                 onOpenSettings = { navController.navigate(AppRoute.Settings.route) },
                 onOpenBusConfig = { navController.navigate(AppRoute.BusConfig.route) },
-                onOpenLocationPermission = { navController.navigate(AppRoute.LocationPermission.route) }
+                onOpenLocationPermission = { navController.navigate(AppRoute.LocationPermission.route) },
+                onStartTrip = { navController.navigate(AppRoute.StartTrip.route) }
             )
         }
 
@@ -132,6 +144,22 @@ fun AppNavigation(
                 )
             }
         }
+
+        composable(AppRoute.StartTrip.route) {
+            if (!currentSession.isLoggedIn) {
+                LaunchedEffect(Unit) {
+                    navController.navigate(AppRoute.Login.route) {
+                        popUpTo(0)
+                    }
+                }
+            } else {
+                val startTripViewModel: StartTripViewModel = viewModel(factory = viewModelFactory)
+                StartTripScreen(
+                    viewModel = startTripViewModel,
+                    onBack = { navController.popBackStack(AppRoute.Dashboard.route, inclusive = false) }
+                )
+            }
+        }
     }
 
     LaunchedEffect(currentSession.isLoggedIn) {
@@ -144,7 +172,8 @@ fun AppNavigation(
         val currentRoute = navController.currentDestination?.route
         val isAllowedLoggedInRoute = currentRoute == AppRoute.Settings.route ||
             currentRoute == AppRoute.BusConfig.route ||
-            currentRoute == AppRoute.LocationPermission.route
+            currentRoute == AppRoute.LocationPermission.route ||
+            currentRoute == AppRoute.StartTrip.route
         if (currentRoute != targetRoute && !isAllowedLoggedInRoute) {
             navController.navigate(targetRoute) {
                 popUpTo(0)
@@ -160,6 +189,7 @@ private sealed class AppRoute(val route: String) {
     data object Settings : AppRoute("settings")
     data object BusConfig : AppRoute("bus_config")
     data object LocationPermission : AppRoute("location_permission")
+    data object StartTrip : AppRoute("start_trip")
 }
 
 @Composable
@@ -179,6 +209,9 @@ private fun appViewModelFactory(
     busConfigRepository: BusConfigRepository,
     locationRepository: LocationRepository,
     locationBroadcastRepository: LocationBroadcastRepository,
+    locationQueueRepository: LocationQueueRepository,
+    syncRepository: SyncRepository,
+    tripRepository: TripRepository,
     locationServiceController: LocationServiceController,
     deviceUtils: DeviceUtils
 ): ViewModelProvider.Factory {
@@ -202,6 +235,9 @@ private fun appViewModelFactory(
                         busConfigRepository = busConfigRepository,
                         locationRepository = locationRepository,
                         locationBroadcastRepository = locationBroadcastRepository,
+                        locationQueueRepository = locationQueueRepository,
+                        syncRepository = syncRepository,
+                        tripRepository = tripRepository,
                         locationServiceController = locationServiceController
                     ) as T
                 }
@@ -219,6 +255,15 @@ private fun appViewModelFactory(
 
                 modelClass.isAssignableFrom(LocationPermissionViewModel::class.java) -> {
                     LocationPermissionViewModel(deviceUtils.context) as T
+                }
+
+                modelClass.isAssignableFrom(StartTripViewModel::class.java) -> {
+                    StartTripViewModel(
+                        context = deviceUtils.context,
+                        sessionManager = sessionManager,
+                        locationRepository = locationRepository,
+                        tripRepository = tripRepository
+                    ) as T
                 }
 
                 else -> error("Unknown ViewModel class: ${modelClass.name}")
