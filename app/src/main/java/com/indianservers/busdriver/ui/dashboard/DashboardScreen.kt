@@ -22,9 +22,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.indianservers.busdriver.R
 import com.indianservers.busdriver.app.AppConstants
 import com.indianservers.busdriver.domain.model.LocationTrackingStatus
 import com.indianservers.busdriver.domain.model.TripStatus
+import com.indianservers.busdriver.ui.components.IconLabel
 import com.indianservers.busdriver.ui.trip.TripControls
 
 @Composable
@@ -33,7 +35,9 @@ fun DashboardScreen(
     onOpenSettings: () -> Unit,
     onOpenBusConfig: () -> Unit,
     onOpenLocationPermission: () -> Unit,
-    onStartTrip: () -> Unit
+    onStartTrip: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onOpenSafety: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val assignedBusNumber = uiState.assignedBusNumber
@@ -86,6 +90,9 @@ fun DashboardScreen(
                     } else {
                         DetailLine(label = "Bus Number", value = assignedBusNumber)
                         DetailLine(label = "Route", value = uiState.assignedRouteName ?: "-")
+                        DetailLine(label = "Route ID", value = uiState.routeId ?: "-")
+                        DetailLine(label = "Stops", value = uiState.routeStops ?: "-")
+                        DetailLine(label = "Approx Time", value = uiState.routeApproximateTime ?: "-")
                     }
                 }
             }
@@ -194,6 +201,38 @@ fun DashboardScreen(
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
+                        text = "API / Server Status",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DetailLine("Health", uiState.apiHealthStatus.name)
+                    DetailLine("Last Checked", uiState.lastHealthCheckedAtMillis?.toString() ?: "-")
+                    DetailLine("Latency", uiState.apiLatencyMs?.let { "$it ms" } ?: "-")
+                    DetailLine("Message", uiState.apiHealthMessage ?: "-")
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = onOpenDiagnostics,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            IconLabel(R.drawable.ic_health, "Diagnostics")
+                        }
+                        OutlinedButton(
+                            onClick = viewModel::testServerConnection,
+                            enabled = !uiState.isTestingServer,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            IconLabel(R.drawable.ic_sync, if (uiState.isTestingServer) "Testing..." else "Test Server")
+                        }
+                    }
+                }
+            }
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
                         text = "Local Location Tracking",
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -289,15 +328,53 @@ fun DashboardScreen(
                                 uiState.networkStatus?.isConnected == true,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (uiState.isManualSyncRunning) "Syncing..." else "Sync Pending Now")
+                            IconLabel(R.drawable.ic_sync, if (uiState.isManualSyncRunning) "Syncing..." else "Sync Pending")
                         }
                         OutlinedButton(
                             onClick = viewModel::cleanupSyncedRecords,
                             enabled = !uiState.isManualSyncRunning,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Cleanup Synced")
+                            IconLabel(R.drawable.ic_refresh, "Cleanup")
                         }
+                    }
+                }
+            }
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Safety / Admin",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DetailLine("Last Safety Event", uiState.latestSafetyEventType?.name ?: "-")
+                    DetailLine("Safety Status", uiState.latestSafetyEventStatus?.name ?: "-")
+                    DetailLine("Safety Time", uiState.latestSafetyEventAtMillis?.toString() ?: "-")
+                    DetailLine("Pending Safety", uiState.pendingSafetyCount.toString())
+                    DetailLine("Failed Safety", uiState.failedSafetyCount.toString())
+                    DetailLine("Admin Message", uiState.latestDriverMessageTitle ?: "-")
+                    uiState.latestDriverMessageBody?.let {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = it, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    uiState.latestAdminControlNotice?.let {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = it, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = onOpenSafety,
+                            modifier = Modifier.weight(1f)
+                        ) { IconLabel(R.drawable.ic_emergency, "Emergency") }
+                        OutlinedButton(
+                            onClick = viewModel::fetchLatestDriverMessage,
+                            enabled = !uiState.isFetchingDriverMessage,
+                            modifier = Modifier.weight(1f)
+                        ) { IconLabel(R.drawable.ic_admin_message, if (uiState.isFetchingDriverMessage) "Fetching..." else "Admin Message") }
                     }
                 }
             }
@@ -358,13 +435,13 @@ fun DashboardScreen(
                     onClick = onOpenBusConfig,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = "Bus Configuration")
+                    IconLabel(R.drawable.ic_bus, "Bus")
                 }
                 OutlinedButton(
                     onClick = onOpenSettings,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = "Settings")
+                    IconLabel(R.drawable.ic_settings, "Settings")
                 }
             }
             Row(
@@ -375,13 +452,13 @@ fun DashboardScreen(
                     onClick = onOpenLocationPermission,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = "Grant Location Permission")
+                    IconLabel(R.drawable.ic_location, "Permission")
                 }
                 OutlinedButton(
                     onClick = viewModel::openLocationSettings,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = "Open Location Settings")
+                    IconLabel(R.drawable.ic_settings, "GPS Settings")
                 }
             }
             Row(
@@ -398,7 +475,7 @@ fun DashboardScreen(
                         uiState.locationTrackingStatus != LocationTrackingStatus.RUNNING,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = "Start Local Tracking")
+                    IconLabel(R.drawable.ic_start, "Start Tracking")
                 }
                 OutlinedButton(
                     onClick = viewModel::stopLocalTracking,
@@ -406,7 +483,7 @@ fun DashboardScreen(
                         uiState.isLocalTrackingActive,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = "Stop Local Tracking")
+                    IconLabel(R.drawable.ic_stop, "Stop Tracking")
                 }
             }
             Row(
@@ -424,14 +501,14 @@ fun DashboardScreen(
                         !uiState.isBroadcastingEnabled,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = "Enable Server Broadcasting")
+                    IconLabel(R.drawable.ic_location, "Go Live")
                 }
                 OutlinedButton(
                     onClick = viewModel::disableServerBroadcasting,
                     enabled = uiState.isBroadcastingEnabled,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = "Disable Server Broadcasting")
+                    IconLabel(R.drawable.ic_stop, "Stop Live")
                 }
             }
             OutlinedButton(
@@ -444,7 +521,7 @@ fun DashboardScreen(
                     uiState.networkStatus?.isConnected == true,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(text = "Send Location Now")
+                IconLabel(R.drawable.ic_location, "Send Location Now")
             }
             Button(
                 onClick = viewModel::logout,
@@ -454,7 +531,7 @@ fun DashboardScreen(
                 if (uiState.isLoggingOut) {
                     CircularProgressIndicator()
                 } else {
-                    Text(text = "Logout")
+                    IconLabel(R.drawable.ic_logout, "Logout")
                 }
             }
         }

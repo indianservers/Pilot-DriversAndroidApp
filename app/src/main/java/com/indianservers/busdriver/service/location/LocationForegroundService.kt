@@ -5,6 +5,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ActivityCompat
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -120,8 +121,17 @@ class LocationForegroundService : Service() {
             altitudeMeters = if (hasAltitude()) altitude else null,
             recordedAtMillis = time,
             provider = provider,
-            isMockLocation = isMock
+            isMockLocation = isMockLocationCompat()
         )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun Location.isMockLocationCompat(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            isMock
+        } else {
+            isFromMockProvider
+        }
     }
 
     companion object {

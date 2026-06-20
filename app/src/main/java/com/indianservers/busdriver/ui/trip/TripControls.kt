@@ -9,7 +9,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.indianservers.busdriver.R
 import com.indianservers.busdriver.domain.model.TripStatus
+import com.indianservers.busdriver.ui.components.IconLabel
 
 @Composable
 fun TripControls(
@@ -28,12 +30,12 @@ fun TripControls(
             onClick = onStart,
             enabled = tripStatus == TripStatus.NOT_STARTED && !isActionInProgress,
             modifier = Modifier.weight(1f)
-        ) { Text("Start") }
+        ) { IconLabel(R.drawable.ic_start, "Start") }
         OutlinedButton(
             onClick = onPause,
             enabled = tripStatus == TripStatus.RUNNING && !isActionInProgress,
             modifier = Modifier.weight(1f)
-        ) { Text("Pause") }
+        ) { IconLabel(R.drawable.ic_pause, "Pause") }
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -43,11 +45,11 @@ fun TripControls(
             onClick = onResume,
             enabled = tripStatus == TripStatus.PAUSED && !isActionInProgress,
             modifier = Modifier.weight(1f)
-        ) { Text("Resume") }
+        ) { IconLabel(R.drawable.ic_start, "Resume") }
         OutlinedButton(
             onClick = onStop,
             enabled = (tripStatus == TripStatus.RUNNING || tripStatus == TripStatus.PAUSED) && !isActionInProgress,
             modifier = Modifier.weight(1f)
-        ) { Text("Stop") }
+        ) { IconLabel(R.drawable.ic_stop, "Stop") }
     }
 }

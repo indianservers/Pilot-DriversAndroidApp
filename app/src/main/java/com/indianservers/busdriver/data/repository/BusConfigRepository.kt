@@ -146,6 +146,7 @@ class BusConfigRepository(
     private fun messageForHttpCode(code: Int): String {
         return when (code) {
             401 -> "Session expired. Please login again."
+            429 -> "Server rate limit reached. App will retry later."
             in 500..599 -> "Server error. Please try again later."
             else -> "Request failed with code $code."
         }
@@ -176,7 +177,7 @@ private fun BusConfigDto.toDomain(session: DriverSession): BusConfig {
 }
 
 private fun TrackingConfigDto?.toDomain(defaults: TrackingConfig): TrackingConfig {
-    return TrackingConfig(
+    val config = TrackingConfig(
         locationUpdateIntervalSeconds = this?.location_update_interval_seconds
             ?: defaults.locationUpdateIntervalSeconds,
         minimumDistanceMeters = this?.minimum_distance_meters ?: defaults.minimumDistanceMeters,
@@ -185,6 +186,7 @@ private fun TrackingConfigDto?.toDomain(defaults: TrackingConfig): TrackingConfi
         heartbeatIntervalSeconds = this?.heartbeat_interval_seconds ?: defaults.heartbeatIntervalSeconds,
         trackingMode = this?.tracking_mode.toTrackingMode()
     )
+    return ValidationUtils.validateTrackingConfig(config).getOrDefault(defaults)
 }
 
 private fun BusConfig.toEntity(): BusConfigEntity {

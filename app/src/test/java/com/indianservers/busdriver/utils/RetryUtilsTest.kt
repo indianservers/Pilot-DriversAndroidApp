@@ -13,4 +13,9 @@ class RetryUtilsTest {
         assertEquals(1_800_000L, RetryUtils.calculateBackoffDelayMillis(4))
         assertEquals(1_800_000L, RetryUtils.calculateBackoffDelayMillis(99))
     }
+
+    @Test
+    fun negativeRetryCountUsesFirstDelay() {
+        assertEquals(30_000L, RetryUtils.calculateBackoffDelayMillis(-1))
+    }
 }

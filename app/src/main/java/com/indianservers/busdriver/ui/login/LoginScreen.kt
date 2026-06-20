@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -19,10 +20,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.indianservers.busdriver.R
 import com.indianservers.busdriver.app.AppConstants
+import com.indianservers.busdriver.ui.components.IconLabel
 
 @Composable
 fun LoginScreen(
@@ -37,8 +42,17 @@ fun LoginScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            Image(
+                painter = painterResource(id = R.drawable.illustration_driver_bus),
+                contentDescription = "School bus tracking",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = AppConstants.APP_NAME,
                 style = MaterialTheme.typography.headlineMedium
@@ -99,7 +113,7 @@ fun LoginScreen(
                 if (uiState.isLoading) {
                     CircularProgressIndicator()
                 } else {
-                    Text(text = "Login")
+                    IconLabel(R.drawable.ic_login, "Login")
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -107,7 +121,7 @@ fun LoginScreen(
                 onClick = onOpenSettings,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(text = "Open Settings")
+                IconLabel(R.drawable.ic_settings, "Open Settings")
             }
             Spacer(modifier = Modifier.height(20.dp))
             Text(

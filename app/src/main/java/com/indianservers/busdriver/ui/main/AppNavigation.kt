@@ -18,9 +18,13 @@ import androidx.navigation.compose.rememberNavController
 import com.indianservers.busdriver.data.preferences.SessionManager
 import com.indianservers.busdriver.data.repository.AuthRepository
 import com.indianservers.busdriver.data.repository.BusConfigRepository
+import com.indianservers.busdriver.data.repository.DiagnosticsRepository
+import com.indianservers.busdriver.data.repository.DriverMessageRepository
 import com.indianservers.busdriver.data.repository.LocationRepository
 import com.indianservers.busdriver.data.repository.LocationBroadcastRepository
 import com.indianservers.busdriver.data.repository.LocationQueueRepository
+import com.indianservers.busdriver.data.repository.SafetyRepository
+import com.indianservers.busdriver.data.repository.SafetySyncRepository
 import com.indianservers.busdriver.data.repository.SettingsRepository
 import com.indianservers.busdriver.data.repository.SyncRepository
 import com.indianservers.busdriver.data.repository.TripRepository
@@ -32,10 +36,14 @@ import com.indianservers.busdriver.ui.login.LoginScreen
 import com.indianservers.busdriver.ui.login.LoginViewModel
 import com.indianservers.busdriver.ui.dashboard.DashboardScreen
 import com.indianservers.busdriver.ui.dashboard.DashboardViewModel
+import com.indianservers.busdriver.ui.diagnostics.DiagnosticsScreen
+import com.indianservers.busdriver.ui.diagnostics.DiagnosticsViewModel
 import com.indianservers.busdriver.ui.permissions.LocationPermissionScreen
 import com.indianservers.busdriver.ui.permissions.LocationPermissionViewModel
 import com.indianservers.busdriver.ui.settings.SettingsScreen
 import com.indianservers.busdriver.ui.settings.SettingsViewModel
+import com.indianservers.busdriver.ui.safety.SafetyScreen
+import com.indianservers.busdriver.ui.safety.SafetyViewModel
 import com.indianservers.busdriver.ui.trip.StartTripScreen
 import com.indianservers.busdriver.ui.trip.StartTripViewModel
 import com.indianservers.busdriver.utils.DeviceUtils
@@ -43,6 +51,7 @@ import com.indianservers.busdriver.utils.DeviceUtils
 @Composable
 fun AppNavigation(
     settingsRepository: SettingsRepository,
+    diagnosticsRepository: DiagnosticsRepository,
     sessionManager: SessionManager,
     authRepository: AuthRepository,
     busConfigRepository: BusConfigRepository,
@@ -50,6 +59,9 @@ fun AppNavigation(
     locationBroadcastRepository: LocationBroadcastRepository,
     locationQueueRepository: LocationQueueRepository,
     syncRepository: SyncRepository,
+    safetyRepository: SafetyRepository,
+    safetySyncRepository: SafetySyncRepository,
+    driverMessageRepository: DriverMessageRepository,
     tripRepository: TripRepository,
     locationServiceController: LocationServiceController,
     deviceUtils: DeviceUtils
@@ -65,6 +77,7 @@ fun AppNavigation(
 
     val viewModelFactory = appViewModelFactory(
         settingsRepository = settingsRepository,
+        diagnosticsRepository = diagnosticsRepository,
         sessionManager = sessionManager,
         authRepository = authRepository,
         busConfigRepository = busConfigRepository,
@@ -72,6 +85,9 @@ fun AppNavigation(
         locationBroadcastRepository = locationBroadcastRepository,
         locationQueueRepository = locationQueueRepository,
         syncRepository = syncRepository,
+        safetyRepository = safetyRepository,
+        safetySyncRepository = safetySyncRepository,
+        driverMessageRepository = driverMessageRepository,
         tripRepository = tripRepository,
         locationServiceController = locationServiceController,
         deviceUtils = deviceUtils
@@ -101,7 +117,9 @@ fun AppNavigation(
                 onOpenSettings = { navController.navigate(AppRoute.Settings.route) },
                 onOpenBusConfig = { navController.navigate(AppRoute.BusConfig.route) },
                 onOpenLocationPermission = { navController.navigate(AppRoute.LocationPermission.route) },
-                onStartTrip = { navController.navigate(AppRoute.StartTrip.route) }
+                onStartTrip = { navController.navigate(AppRoute.StartTrip.route) },
+                onOpenDiagnostics = { navController.navigate(AppRoute.Diagnostics.route) },
+                onOpenSafety = { navController.navigate(AppRoute.Safety.route) }
             )
         }
 
@@ -160,6 +178,38 @@ fun AppNavigation(
                 )
             }
         }
+
+        composable(AppRoute.Diagnostics.route) {
+            if (!currentSession.isLoggedIn) {
+                LaunchedEffect(Unit) {
+                    navController.navigate(AppRoute.Login.route) {
+                        popUpTo(0)
+                    }
+                }
+            } else {
+                val diagnosticsViewModel: DiagnosticsViewModel = viewModel(factory = viewModelFactory)
+                DiagnosticsScreen(
+                    viewModel = diagnosticsViewModel,
+                    onBack = { navController.popBackStack(AppRoute.Dashboard.route, inclusive = false) }
+                )
+            }
+        }
+
+        composable(AppRoute.Safety.route) {
+            if (!currentSession.isLoggedIn) {
+                LaunchedEffect(Unit) {
+                    navController.navigate(AppRoute.Login.route) {
+                        popUpTo(0)
+                    }
+                }
+            } else {
+                val safetyViewModel: SafetyViewModel = viewModel(factory = viewModelFactory)
+                SafetyScreen(
+                    viewModel = safetyViewModel,
+                    onBack = { navController.popBackStack(AppRoute.Dashboard.route, inclusive = false) }
+                )
+            }
+        }
     }
 
     LaunchedEffect(currentSession.isLoggedIn) {
@@ -173,7 +223,9 @@ fun AppNavigation(
         val isAllowedLoggedInRoute = currentRoute == AppRoute.Settings.route ||
             currentRoute == AppRoute.BusConfig.route ||
             currentRoute == AppRoute.LocationPermission.route ||
-            currentRoute == AppRoute.StartTrip.route
+            currentRoute == AppRoute.StartTrip.route ||
+            currentRoute == AppRoute.Diagnostics.route ||
+            currentRoute == AppRoute.Safety.route
         if (currentRoute != targetRoute && !isAllowedLoggedInRoute) {
             navController.navigate(targetRoute) {
                 popUpTo(0)
@@ -190,6 +242,8 @@ private sealed class AppRoute(val route: String) {
     data object BusConfig : AppRoute("bus_config")
     data object LocationPermission : AppRoute("location_permission")
     data object StartTrip : AppRoute("start_trip")
+    data object Diagnostics : AppRoute("diagnostics")
+    data object Safety : AppRoute("safety")
 }
 
 @Composable
@@ -204,6 +258,7 @@ private fun LoadingScreen() {
 
 private fun appViewModelFactory(
     settingsRepository: SettingsRepository,
+    diagnosticsRepository: DiagnosticsRepository,
     sessionManager: SessionManager,
     authRepository: AuthRepository,
     busConfigRepository: BusConfigRepository,
@@ -211,6 +266,9 @@ private fun appViewModelFactory(
     locationBroadcastRepository: LocationBroadcastRepository,
     locationQueueRepository: LocationQueueRepository,
     syncRepository: SyncRepository,
+    safetyRepository: SafetyRepository,
+    safetySyncRepository: SafetySyncRepository,
+    driverMessageRepository: DriverMessageRepository,
     tripRepository: TripRepository,
     locationServiceController: LocationServiceController,
     deviceUtils: DeviceUtils
@@ -230,6 +288,7 @@ private fun appViewModelFactory(
                     DashboardViewModel(
                         context = deviceUtils.context,
                         settingsRepository = settingsRepository,
+                        diagnosticsRepository = diagnosticsRepository,
                         sessionManager = sessionManager,
                         authRepository = authRepository,
                         busConfigRepository = busConfigRepository,
@@ -237,6 +296,8 @@ private fun appViewModelFactory(
                         locationBroadcastRepository = locationBroadcastRepository,
                         locationQueueRepository = locationQueueRepository,
                         syncRepository = syncRepository,
+                        safetyRepository = safetyRepository,
+                        driverMessageRepository = driverMessageRepository,
                         tripRepository = tripRepository,
                         locationServiceController = locationServiceController
                     ) as T
@@ -250,7 +311,10 @@ private fun appViewModelFactory(
                 }
 
                 modelClass.isAssignableFrom(SettingsViewModel::class.java) -> {
-                    SettingsViewModel(settingsRepository) as T
+                    SettingsViewModel(
+                        settingsRepository = settingsRepository,
+                        diagnosticsRepository = diagnosticsRepository
+                    ) as T
                 }
 
                 modelClass.isAssignableFrom(LocationPermissionViewModel::class.java) -> {
@@ -262,7 +326,30 @@ private fun appViewModelFactory(
                         context = deviceUtils.context,
                         sessionManager = sessionManager,
                         locationRepository = locationRepository,
+                        settingsRepository = settingsRepository,
                         tripRepository = tripRepository
+                    ) as T
+                }
+
+                modelClass.isAssignableFrom(DiagnosticsViewModel::class.java) -> {
+                    DiagnosticsViewModel(
+                        context = deviceUtils.context,
+                        diagnosticsRepository = diagnosticsRepository,
+                        busConfigRepository = busConfigRepository,
+                        locationBroadcastRepository = locationBroadcastRepository,
+                        locationQueueRepository = locationQueueRepository,
+                        deviceUtils = deviceUtils
+                    ) as T
+                }
+
+                modelClass.isAssignableFrom(SafetyViewModel::class.java) -> {
+                    SafetyViewModel(
+                        context = deviceUtils.context,
+                        sessionManager = sessionManager,
+                        locationRepository = locationRepository,
+                        tripRepository = tripRepository,
+                        safetyRepository = safetyRepository,
+                        safetySyncRepository = safetySyncRepository
                     ) as T
                 }
 

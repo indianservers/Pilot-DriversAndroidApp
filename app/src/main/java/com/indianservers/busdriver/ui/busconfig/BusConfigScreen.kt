@@ -27,9 +27,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.indianservers.busdriver.R
 import com.indianservers.busdriver.domain.model.BusConfig
 import com.indianservers.busdriver.domain.model.BusType
 import com.indianservers.busdriver.domain.model.TrackingMode
+import com.indianservers.busdriver.ui.components.IconLabel
 
 @Composable
 fun BusConfigScreen(
@@ -121,7 +123,7 @@ fun BusConfigScreen(
                     enabled = !uiState.isLoading && !uiState.isSaving,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = "Refresh")
+                    IconLabel(R.drawable.ic_refresh, "Refresh")
                 }
                 Button(
                     onClick = viewModel::saveConfig,
@@ -131,7 +133,7 @@ fun BusConfigScreen(
                     if (uiState.isSaving) {
                         CircularProgressIndicator()
                     } else {
-                        Text(text = "Save")
+                        IconLabel(R.drawable.ic_save, "Save")
                     }
                 }
             }
@@ -145,13 +147,13 @@ fun BusConfigScreen(
                     enabled = config != null && uiState.hasUnsavedChanges,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = "Reset")
+                    IconLabel(R.drawable.ic_refresh, "Reset")
                 }
                 OutlinedButton(
                     onClick = onBack,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(text = "Dashboard")
+                    IconLabel(R.drawable.ic_back, "Dashboard")
                 }
             }
         }

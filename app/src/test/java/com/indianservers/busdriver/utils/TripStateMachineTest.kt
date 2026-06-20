@@ -36,6 +36,11 @@ class TripStateMachineTest {
         assertTrue(stateMachine.validateTransition(TripStatus.STARTING, TripStatus.RUNNING).isSuccess)
         assertTrue(stateMachine.validateTransition(TripStatus.RUNNING, TripStatus.PAUSING).isSuccess)
         assertTrue(stateMachine.validateTransition(TripStatus.PAUSING, TripStatus.PAUSED).isSuccess)
+        assertTrue(stateMachine.validateTransition(TripStatus.PAUSED, TripStatus.RESUMING).isSuccess)
+        assertTrue(stateMachine.validateTransition(TripStatus.RESUMING, TripStatus.RUNNING).isSuccess)
+        assertTrue(stateMachine.validateTransition(TripStatus.RUNNING, TripStatus.STOPPING).isSuccess)
+        assertTrue(stateMachine.validateTransition(TripStatus.PAUSED, TripStatus.STOPPING).isSuccess)
+        assertTrue(stateMachine.validateTransition(TripStatus.STOPPING, TripStatus.STOPPED).isSuccess)
 
         assertTrue(stateMachine.validateTransition(null, TripStatus.RUNNING).isFailure)
         assertTrue(stateMachine.validateTransition(TripStatus.RUNNING, TripStatus.RESUMING).isFailure)

@@ -3,6 +3,7 @@ package com.indianservers.busdriver.data.repository
 import android.content.Context
 import com.indianservers.busdriver.data.preferences.BroadcastStatePreferences
 import com.indianservers.busdriver.data.local.dao.TripDao
+import com.indianservers.busdriver.data.preferences.SettingsPreferences
 import com.indianservers.busdriver.data.remote.api.LocationBroadcastApiService
 import com.indianservers.busdriver.data.remote.dto.LocationUpdateRequestDto
 import com.indianservers.busdriver.data.remote.dto.LocationUpdateResponseDto
@@ -24,6 +25,7 @@ import com.indianservers.busdriver.utils.LocationThrottler
 import com.indianservers.busdriver.utils.LocationUtils
 import com.indianservers.busdriver.utils.NetworkUtils
 import com.indianservers.busdriver.utils.SequenceNumberGenerator
+import com.indianservers.busdriver.utils.ValidationUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.io.IOException
@@ -32,6 +34,7 @@ class LocationBroadcastRepository(
     private val context: Context,
     private val dynamicRetrofitFactory: DynamicRetrofitFactory,
     private val sessionManager: com.indianservers.busdriver.data.preferences.SessionManager,
+    private val settingsPreferences: SettingsPreferences,
     private val busConfigRepository: BusConfigRepository,
     private val tripDao: TripDao,
     private val locationRepository: LocationRepository,
@@ -124,10 +127,11 @@ class LocationBroadcastRepository(
 
         val sequenceNo = sequenceNumberGenerator.nextSequenceNo()
         broadcastStatePreferences.setActiveServerTripId(serverTripId)
+        val routeProfile = settingsPreferences.routeProfileFlow.first()
         val payload = LocationBroadcastPayload(
             schoolCode = session.schoolCode.orEmpty(),
             busId = assignedBus.busId,
-            routeId = assignedBus.routeId,
+            routeId = routeProfile.routeId ?: assignedBus.routeId,
             driverId = session.driver?.driverId.orEmpty(),
             tripId = serverTripId,
             location = location,
@@ -186,8 +190,13 @@ class LocationBroadcastRepository(
                     response.code() == 408 ||
                     response.code() == 429
                 val message = if (shouldQueue) {
-                    queuePayload(payload, "Server unavailable. Location queued for retry.")
-                    "Server unavailable. Location queued for retry."
+                    val queuedMessage = if (response.code() == 429) {
+                        "Server rate limit reached. App will retry later."
+                    } else {
+                        "Server unavailable. Location queued for retry."
+                    }
+                    queuePayload(payload, queuedMessage)
+                    queuedMessage
                 } else {
                     "Location update failed with code ${response.code()}."
                 }
@@ -253,7 +262,8 @@ class LocationBroadcastRepository(
                 ?: current.heartbeatIntervalSeconds,
             trackingMode = response.tracking_mode.toTrackingMode() ?: current.trackingMode
         )
-        busConfigRepository.updateCachedTrackingConfig(busId, updated)
+        val validated = ValidationUtils.validateTrackingConfig(updated).getOrNull() ?: return
+        busConfigRepository.updateCachedTrackingConfig(busId, validated)
     }
 }
 

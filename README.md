@@ -820,12 +820,291 @@ For large parent traffic, live parent views should read from a latest-location c
 - Route deviation is not implemented.
 - Full route history viewer is not implemented.
 
-## Planned Future Phases
+## Phase 8 Scope
 
-- Login
-- Bus Config
-- Foreground Location Tracking
-- Trip Start/Stop
-- Offline Sync
-- Emergency Alerts
-- Parent App Integration
+Phase 8 hardens API contracts, adds server health diagnostics, and documents the backend expectations for 100 active buses, 10,000 parent users, and a low-RAM server deployment.
+
+Implemented:
+
+- `GET v1/health` health check API
+- Settings screen Test Server Connection action
+- Dashboard API / Server Status card
+- Protected Diagnostics screen
+- DataStore-backed diagnostics persistence
+- Centralized API timeout policy
+- Lightweight API diagnostics interceptor
+- API error normalization
+- HTTP 429 rate-limit handling in core repositories
+- Server-driven tracking config validation hardening
+- Payload size estimation utilities
+- API contract documentation
+- Server scalability guide
+- Phase 8 scalability audit
+
+Phase 8 does not implement emergency alerts, Parent App, route deviation, push notifications, server-side code, WebSocket, MQTT, SSE, or student pickup/drop features.
+
+## Health Check API
+
+Endpoint:
+
+```text
+GET v1/health
+```
+
+The health check uses the active API base URL saved in Settings. It uses a short timeout and does not block app usage if the backend does not expose the endpoint yet.
+
+Successful responses can include:
+
+- server time
+- API version
+- environment
+- recommended location interval
+- minimum distance
+- batch size
+- max retry count
+- parent delivery mode
+- latest-location cache flag
+- rate-limit information
+
+## Diagnostics
+
+Settings now includes a Server Connection Test section available before login.
+
+Dashboard now includes a compact API / Server Status card with:
+
+- health status
+- last checked time
+- latency
+- latest health message
+- Diagnostics button
+- Test Server button
+
+The Diagnostics screen is available from Dashboard after login and shows support-safe details only. It does not expose access tokens, refresh tokens, passwords, or Authorization headers.
+
+## API Error And Timeout Policy
+
+`ApiErrorParser` normalizes HTTP and network failures into user-friendly messages. HTTP 429 is recognized as rate limited and reported as:
+
+```text
+Server rate limit reached. App will retry later.
+```
+
+Timeout defaults:
+
+- connect: 10 seconds
+- read: 15 seconds
+- write: 15 seconds
+- health check: 5 seconds
+- batch sync expectation: 20 seconds
+- max error body read: 16 KB
+
+## Server Scalability Documentation
+
+Phase 8 adds:
+
+- `docs/API_CONTRACT.md`
+- `docs/SERVER_SCALABILITY_GUIDE.md`
+- `docs/PHASE_08_SCALABILITY_AUDIT.md`
+
+The documented backend model keeps driver updates compact, stores latest bus location in a lightweight cache/table, deduplicates by `trip_id + sequence_no`, and avoids parent polling against heavy history tables.
+
+For a 2GB RAM server:
+
+- 100 buses at 5-second intervals is about 20 updates/sec.
+- 100 buses at 10-second intervals is about 10 updates/sec.
+- Parent live view should use cache or push channels, not per-parent SQL polling.
+
+## Testing Phase 8
+
+1. Launch the app.
+2. Confirm login still works.
+3. Confirm Settings API URL still saves.
+4. Use Test Server Connection from Settings.
+5. Confirm invalid URL does not run health check.
+6. Confirm health check uses the saved dynamic API URL.
+7. Confirm Dashboard shows API health summary.
+8. Open Diagnostics from Dashboard.
+9. Confirm Diagnostics does not show tokens or passwords.
+10. Confirm health success shows server time/version/environment.
+11. Confirm health failure shows a friendly error.
+12. Confirm HTTP 429 is recognized as rate limited.
+13. Confirm location broadcasting, offline queue, batch sync, trip lifecycle, and bus config still work.
+14. Review the new docs files.
+
+## Phase 8 Known Limitations
+
+- Emergency alerts are not implemented yet.
+- Parent App is not implemented.
+- Route deviation is not implemented.
+- Push notification integration is not implemented.
+- Server-side code is not implemented in this repository.
+- Diagnostics must remain support-safe as future data is added.
+
+## Phase 9 Scope
+
+Phase 9 adds driver safety workflows, offline safety event persistence, driver/admin messages, and basic admin controls.
+
+Implemented:
+
+- Safety / Emergency screen
+- Emergency alert API
+- Bus status update API
+- Safety event Room queue
+- Safety event WorkManager sync
+- Critical-first safety retry ordering
+- Dashboard Safety/Admin card
+- Latest driver/admin message API
+- Admin controls for force logout, disabling broadcasting, tracking config override, inactive bus notice, and show message
+- Offline safety queue separate from offline location queue
+- Manual emergency location refresh when broadcasting is active
+- Safety validation and duplicate rapid alert protection
+
+Phase 9 does not implement Parent App, student attendance, route deviation detection, WebSocket chat, FCM push notifications, live admin chat, or hardware panic button support.
+
+## Safety Events
+
+Emergency endpoint:
+
+```text
+POST v1/bus/emergency
+```
+
+Status endpoint:
+
+```text
+POST v1/bus/status/update
+```
+
+Safety event types:
+
+- breakdown
+- accident
+- traffic delay
+- medical
+- route blocked
+- police check
+- weather delay
+- other
+
+Emergency events bypass normal location throttling but do not bypass validation. If a last known valid location exists, it is attached. If location is unavailable, the Safety screen warns that the event will be sent without coordinates.
+
+Offline events are saved to the `safety_events` table and synced later. They are not stored in the location update queue.
+
+## Driver/Admin Messages
+
+Endpoint:
+
+```text
+GET v1/driver/messages/latest
+```
+
+The app fetches the latest message at low frequency from Dashboard. This is not a chat system and does not use WebSocket or push notifications.
+
+Supported admin controls:
+
+- force logout
+- disable broadcasting
+- update tracking config
+- mark bus inactive
+- show message
+
+Tracking config overrides are validated before being cached.
+
+## Testing Phase 9
+
+1. Launch the app.
+2. Confirm login, Settings, Bus Config, trip lifecycle, broadcasting, offline queue, and diagnostics still work.
+3. Confirm Dashboard shows Safety/Admin card.
+4. Open Safety / Emergency while logged in.
+5. Select an emergency type and send.
+6. Confirm Other requires a message.
+7. Confirm accident/medical shows confirmation.
+8. Turn off internet and send an event.
+9. Confirm pending safety count increases.
+10. Restore internet and sync pending safety events.
+11. Fetch latest admin message from Dashboard.
+12. Confirm admin message is cached.
+13. Confirm disable broadcasting admin control disables server broadcasting.
+14. Confirm tracking override rejects invalid values.
+15. Confirm dynamic API URL is still used.
+
+## Phase 9 Known Limitations
+
+- No Parent App.
+- No FCM push notifications.
+- No live admin chat.
+- No route deviation detection.
+- No student pickup/drop.
+- No hardware panic button.
+- Driver messages are polled at low frequency, not real-time WebSocket.
+
+## Phase 10 Final QA And Release Readiness
+
+Phase 10 hardens the Driver App for internal pilot release.
+
+Implemented:
+
+- Release BuildConfig fields for default API URL, mock-location policy, verbose logging, debug diagnostics, and app environment
+- Release R8/resource shrinking configuration and focused ProGuard rules for Retrofit, Gson DTOs, Room, and WorkManager
+- Safe logging utility that redacts tokens, passwords, Authorization headers, and precise coordinates
+- Production readiness checker utility for support-safe local diagnostics
+- Release HTTP URL warning while preserving editable API URL support
+- Expanded unit tests for validation, throttling, trip state transitions, retry delays, location validation, safety validation, payload sizing, and API error parsing
+- Instrumentation/UI test scaffolds for login, settings, dashboard, bus config, trip, safety, diagnostics, and foreground-service permission flows
+- Final QA, security, privacy, performance, battery, network, release, and production certification documentation
+
+Phase 10 does not add Parent App, server-side code, push notifications, geofencing, student attendance, route deviation AI, WebSocket/MQTT clients, or new major driver features.
+
+## Current Architecture
+
+- Jetpack Compose UI with MVVM ViewModels
+- Repository layer for settings, auth, bus config, trips, location broadcasting, offline sync, diagnostics, safety, and driver messages
+- Retrofit/OkHttp with dynamic base URL from Settings
+- Room cache/queues for bus config, trips, location sync, safety events, and driver messages
+- DataStore for settings, session metadata, tracking state, broadcast state, and diagnostics
+- WorkManager for offline location and safety sync
+- Foreground service for active location tracking
+
+## Build Commands
+
+From the repository root:
+
+```bash
+./gradlew clean
+./gradlew assembleDebug
+./gradlew test
+./gradlew lint
+./gradlew assembleRelease
+```
+
+On Windows PowerShell:
+
+```powershell
+.\gradlew.bat clean
+.\gradlew.bat assembleDebug
+.\gradlew.bat test
+.\gradlew.bat lint
+.\gradlew.bat assembleRelease
+```
+
+## Release Notes
+
+- App label: `Indian Servers Bus Driver`
+- Namespace/applicationId: `com.indianservers.busdriver`
+- Version: `1.0.0` (`versionCode` 1)
+- Default API URL: `https://indianservers.com/busapi/`
+- API URL remains editable in both debug and release builds
+- Release disables verbose logging and mock locations
+- Signing must be configured with local/CI secrets; no keystore is committed
+
+## Final Known Limitations
+
+- Token storage still uses `DataStoreSecureStoragePlaceholder`; migrate to Android Keystore-backed encrypted storage before broad production.
+- Backend server and Parent App are not included in this repository.
+- Push notifications, route deviation, student pickup/drop, admin chat, and background location are not implemented.
+- Instrumentation tests are scaffolds until a fake DI/test harness is added.
+- Release signing and real backend/device QA must be completed per `docs/PHASE_10_RELEASE_CHECKLIST.md`.
+
+## Final Recommendation
+
+The Driver App is ready for internal pilot testing. Limited school deployment should wait for keystore-backed token storage, signed release setup, backend endpoint validation, Play Store privacy policy, and field testing on target driver devices.

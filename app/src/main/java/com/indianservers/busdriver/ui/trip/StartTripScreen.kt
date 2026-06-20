@@ -23,7 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.indianservers.busdriver.R
 import com.indianservers.busdriver.domain.model.TripType
+import com.indianservers.busdriver.ui.components.IconLabel
 
 @Composable
 fun StartTripScreen(
@@ -50,6 +52,9 @@ fun StartTripScreen(
             DetailLine("Driver", uiState.driverName ?: "-")
             DetailLine("Bus", uiState.busNumber ?: "-")
             DetailLine("Route", uiState.routeName ?: "-")
+            DetailLine("Route ID", uiState.routeId ?: "-")
+            DetailLine("Stops", uiState.routeStops ?: "-")
+            DetailLine("Approx Time", uiState.routeApproximateTime ?: "-")
             DetailLine("Location Permission", if (uiState.hasPermission) "Granted" else "Required")
             DetailLine("GPS", if (uiState.gpsEnabled) "Enabled" else "Disabled")
             DetailLine(
@@ -59,7 +64,7 @@ fun StartTripScreen(
             Spacer(modifier = Modifier.height(16.dp))
             Text(text = "Trip Type", style = MaterialTheme.typography.titleMedium)
             Button(onClick = { tripTypeMenuExpanded = true }) {
-                Text(uiState.tripType.name)
+                IconLabel(R.drawable.ic_route, uiState.tripType.name)
             }
             DropdownMenu(
                 expanded = tripTypeMenuExpanded,
@@ -89,11 +94,11 @@ fun StartTripScreen(
                 enabled = !uiState.isStarting,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (uiState.isStarting) "Starting..." else "Start Trip")
+                IconLabel(R.drawable.ic_start, if (uiState.isStarting) "Starting..." else "Start Trip")
             }
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
-                Text("Back")
+                IconLabel(R.drawable.ic_back, "Back")
             }
         }
     }

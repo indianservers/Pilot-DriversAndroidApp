@@ -138,6 +138,7 @@ class AuthRepository(
         return when (code) {
             // TODO Phase 3 or later: Implement refresh token endpoint and retry original request.
             401 -> "Invalid credentials or session expired. Please login again."
+            429 -> "Server rate limit reached. App will retry later."
             in 500..599 -> "Server error. Please try again later."
             else -> "Request failed with code $code."
         }

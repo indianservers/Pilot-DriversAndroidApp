@@ -6,6 +6,10 @@ object RetryUtils {
     const val SYNCED_LOCATION_RETENTION_DAYS = 7L
     const val FAILED_LOCATION_RETENTION_DAYS = 30L
     const val SYNC_LOG_RETENTION_DAYS = 30L
+    const val SAFETY_EVENT_MAX_RETRY_COUNT = 5
+    const val SAFETY_EVENT_SYNC_LIMIT = 10
+    const val SENT_SAFETY_EVENT_RETENTION_DAYS = 30L
+    const val DRIVER_MESSAGE_RETENTION_DAYS = 30L
 
     fun calculateBackoffDelayMillis(retryCount: Int): Long {
         return when (retryCount.coerceAtLeast(0)) {

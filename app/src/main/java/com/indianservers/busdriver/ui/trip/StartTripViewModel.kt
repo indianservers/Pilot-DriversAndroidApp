@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.indianservers.busdriver.data.preferences.SessionManager
 import com.indianservers.busdriver.data.remote.network.ApiResult
 import com.indianservers.busdriver.data.repository.LocationRepository
+import com.indianservers.busdriver.data.repository.SettingsRepository
 import com.indianservers.busdriver.data.repository.TripRepository
 import com.indianservers.busdriver.domain.model.TripType
 import com.indianservers.busdriver.utils.LocationUtils
@@ -22,6 +23,7 @@ class StartTripViewModel(
     private val context: Context,
     private val sessionManager: SessionManager,
     private val locationRepository: LocationRepository,
+    private val settingsRepository: SettingsRepository,
     private val tripRepository: TripRepository
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(StartTripUiState())
@@ -39,11 +41,15 @@ class StartTripViewModel(
         viewModelScope.launch {
             val session = sessionManager.getCurrentSession()
             val bus = session.assignedBuses.firstOrNull()
+            val routeProfile = settingsRepository.routeProfileFlow.first()
             _uiState.update {
                 it.copy(
                     driverName = session.driver?.name,
                     busNumber = bus?.busNumber,
-                    routeName = bus?.routeName,
+                    routeName = routeProfile.routeName ?: bus?.routeName,
+                    routeId = routeProfile.routeId ?: bus?.routeId,
+                    routeStops = routeProfile.stops,
+                    routeApproximateTime = routeProfile.approximateTime,
                     lastKnownLocation = locationRepository.lastKnownLocationFlow.first(),
                     hasPermission = PermissionUtils.hasRequiredLocationPermission(context),
                     gpsEnabled = LocationUtils.getGpsStatus(context).isLocationEnabled

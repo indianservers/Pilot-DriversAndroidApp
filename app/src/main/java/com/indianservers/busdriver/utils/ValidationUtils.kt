@@ -1,9 +1,10 @@
 package com.indianservers.busdriver.utils
 
-import android.net.Uri
 import com.indianservers.busdriver.domain.model.BusConfig
 import com.indianservers.busdriver.domain.model.LoginCredentials
+import com.indianservers.busdriver.domain.model.TrackingConfig
 import com.indianservers.busdriver.domain.model.TripType
+import java.net.URI
 
 object ValidationUtils {
     fun normalizeBaseUrl(url: String): String {
@@ -26,7 +27,9 @@ object ValidationUtils {
         }
 
         val normalizedUrl = normalizeBaseUrl(trimmedUrl)
-        val uri = Uri.parse(normalizedUrl)
+        val uri = runCatching { URI(normalizedUrl) }.getOrElse {
+            return Result.failure(IllegalArgumentException("Enter a valid API base URL."))
+        }
         val hasValidScheme = uri.scheme == "http" || uri.scheme == "https"
         val hasValidHost = !uri.host.isNullOrBlank()
 
@@ -125,6 +128,22 @@ object ValidationUtils {
     }
 
     fun validateTripType(type: TripType): Result<TripType> = Result.success(type)
+
+    fun validateTrackingConfig(config: TrackingConfig): Result<TrackingConfig> {
+        if (config.locationUpdateIntervalSeconds !in 3..60) {
+            return Result.failure(IllegalArgumentException("Location update interval must be between 3 and 60 seconds."))
+        }
+        if (config.minimumDistanceMeters !in 5..100) {
+            return Result.failure(IllegalArgumentException("Minimum distance must be between 5 and 100 meters."))
+        }
+        if (config.stationaryUpdateIntervalSeconds !in 15..300) {
+            return Result.failure(IllegalArgumentException("Stationary update interval must be between 15 and 300 seconds."))
+        }
+        if (config.heartbeatIntervalSeconds !in 30..300) {
+            return Result.failure(IllegalArgumentException("Heartbeat interval must be between 30 and 300 seconds."))
+        }
+        return Result.success(config)
+    }
 
     private fun digitsOnly(value: String): String = value.filter { it.isDigit() }
 }

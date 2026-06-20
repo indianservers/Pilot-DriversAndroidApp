@@ -1,12 +1,15 @@
 package com.indianservers.busdriver.ui.dashboard
 
 import com.indianservers.busdriver.app.AppConstants
+import com.indianservers.busdriver.domain.model.ApiHealthStatus
 import com.indianservers.busdriver.domain.model.BatteryStatus
 import com.indianservers.busdriver.domain.model.BroadcastStatus
 import com.indianservers.busdriver.domain.model.BusLocation
 import com.indianservers.busdriver.domain.model.GpsStatus
 import com.indianservers.busdriver.domain.model.LocationTrackingStatus
 import com.indianservers.busdriver.domain.model.NetworkStatus
+import com.indianservers.busdriver.domain.model.SafetyEventStatus
+import com.indianservers.busdriver.domain.model.SafetyEventType
 import com.indianservers.busdriver.domain.model.Trip
 import com.indianservers.busdriver.domain.model.TripStatus
 import com.indianservers.busdriver.domain.model.TripType
@@ -18,6 +21,9 @@ data class DashboardUiState(
     val schoolCode: String? = null,
     val assignedBusNumber: String? = null,
     val assignedRouteName: String? = null,
+    val routeId: String? = null,
+    val routeStops: String? = null,
+    val routeApproximateTime: String? = null,
     val activeBaseUrl: String = AppConstants.DEFAULT_BASE_URL,
     val busConfigLoaded: Boolean = false,
     val capacity: Int? = null,
@@ -55,7 +61,6 @@ data class DashboardUiState(
     val totalSentCount: Long = 0L,
     val totalFailedCount: Long = 0L,
     val lastBroadcastFailure: String? = null,
-    val temporaryTripId: String? = null,
     val activeServerTripId: String? = null,
     val activeTrip: Trip? = null,
     val tripStatus: TripStatus = TripStatus.NOT_STARTED,
@@ -77,6 +82,22 @@ data class DashboardUiState(
     val isManualSyncRunning: Boolean = false,
     val syncError: String? = null,
     val syncMessage: String? = null,
+    val apiHealthStatus: ApiHealthStatus = ApiHealthStatus.UNKNOWN,
+    val apiLatencyMs: Long? = null,
+    val apiHealthMessage: String? = null,
+    val lastHealthCheckedAtMillis: Long? = null,
+    val isTestingServer: Boolean = false,
+    val latestSafetyEventType: SafetyEventType? = null,
+    val latestSafetyEventStatus: SafetyEventStatus? = null,
+    val latestSafetyEventMessage: String? = null,
+    val latestSafetyEventAtMillis: Long? = null,
+    val pendingSafetyCount: Int = 0,
+    val failedSafetyCount: Int = 0,
+    val latestDriverMessageTitle: String? = null,
+    val latestDriverMessageBody: String? = null,
+    val latestDriverMessagePriority: String? = null,
+    val latestAdminControlNotice: String? = null,
+    val isFetchingDriverMessage: Boolean = false,
     val isLoggingOut: Boolean = false,
     val message: String? = null,
     val error: String? = null

@@ -8,11 +8,14 @@ import com.indianservers.busdriver.data.preferences.SessionManager
 import com.indianservers.busdriver.data.remote.network.ApiResult
 import com.indianservers.busdriver.data.repository.AuthRepository
 import com.indianservers.busdriver.data.repository.BusConfigRepository
+import com.indianservers.busdriver.data.repository.DiagnosticsRepository
+import com.indianservers.busdriver.data.repository.DriverMessageRepository
 import com.indianservers.busdriver.data.repository.LocationRepository
 import com.indianservers.busdriver.data.repository.LocationBroadcastRepository
 import com.indianservers.busdriver.data.repository.LocationQueueRepository
 import com.indianservers.busdriver.data.repository.SettingsRepository
 import com.indianservers.busdriver.data.repository.SyncRepository
+import com.indianservers.busdriver.data.repository.SafetyRepository
 import com.indianservers.busdriver.data.repository.TripRepository
 import com.indianservers.busdriver.domain.model.LocationTrackingStatus
 import com.indianservers.busdriver.domain.model.LocationValidationResult
@@ -37,12 +40,14 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DashboardViewModel(
     private val context: Context,
     settingsRepository: SettingsRepository,
+    private val diagnosticsRepository: DiagnosticsRepository,
     private val sessionManager: SessionManager,
     private val authRepository: AuthRepository,
     private val busConfigRepository: BusConfigRepository,
@@ -50,6 +55,8 @@ class DashboardViewModel(
     private val locationBroadcastRepository: LocationBroadcastRepository,
     private val locationQueueRepository: LocationQueueRepository,
     private val syncRepository: SyncRepository,
+    private val safetyRepository: SafetyRepository,
+    private val driverMessageRepository: DriverMessageRepository,
     private val tripRepository: TripRepository,
     private val locationServiceController: LocationServiceController
 ) : ViewModel() {
@@ -58,6 +65,8 @@ class DashboardViewModel(
     private val locationUiState = MutableStateFlow(LocationUiState())
     private val tripUiState = MutableStateFlow(TripUiState())
     private val syncUiState = MutableStateFlow(SyncUiState())
+    private val diagnosticsUiState = MutableStateFlow(DiagnosticsUiState())
+    private val driverMessageUiState = MutableStateFlow(DriverMessageUiState())
     private val refreshedBusIds = mutableSetOf<String>()
 
     private val observedBusConfig = sessionManager.sessionFlow.flatMapLatest { session ->
@@ -81,6 +90,7 @@ class DashboardViewModel(
     val uiState: StateFlow<DashboardUiState> = combine(
         sessionManager.sessionFlow,
         settingsRepository.baseUrlFlow,
+        settingsRepository.routeProfileFlow,
         observedBusConfig,
         locationRepository.isTrackingActiveFlow,
         locationRepository.lastKnownLocationFlow,
@@ -88,26 +98,37 @@ class DashboardViewModel(
         locationBroadcastRepository.broadcastStateFlow,
         observedActiveTrip,
         locationQueueRepository.observeSyncSummary(),
+        diagnosticsRepository.diagnosticsFlow,
+        safetyRepository.observeSafetySyncSummary(),
+        driverMessageRepository.observeLatestMessage(),
         locationUiState.asStateFlow(),
         logoutState.asStateFlow(),
         tripUiState.asStateFlow(),
         syncUiState.asStateFlow(),
+        diagnosticsUiState.asStateFlow(),
+        driverMessageUiState.asStateFlow(),
         busConfigState.asStateFlow()
     ) { values ->
         val session = values[0] as com.indianservers.busdriver.domain.model.DriverSession
         val baseUrl = values[1] as String
-        val busConfig = values[2] as com.indianservers.busdriver.domain.model.BusConfig?
-        val isTrackingActive = values[3] as Boolean
-        val lastKnownLocation = values[4] as com.indianservers.busdriver.domain.model.BusLocation?
-        val serviceStatus = values[5] as LocationTrackingStatus
-        val broadcastState = values[6] as com.indianservers.busdriver.domain.model.BroadcastState
-        val activeTrip = values[7] as com.indianservers.busdriver.domain.model.Trip?
-        val syncSummary = values[8] as SyncSummary
-        val locationState = values[9] as LocationUiState
-        val logout = values[10] as LogoutState
-        val tripState = values[11] as TripUiState
-        val syncState = values[12] as SyncUiState
-        val configState = values[13] as BusConfigState
+        val routeProfile = values[2] as com.indianservers.busdriver.domain.model.RouteProfile
+        val busConfig = values[3] as com.indianservers.busdriver.domain.model.BusConfig?
+        val isTrackingActive = values[4] as Boolean
+        val lastKnownLocation = values[5] as com.indianservers.busdriver.domain.model.BusLocation?
+        val serviceStatus = values[6] as LocationTrackingStatus
+        val broadcastState = values[7] as com.indianservers.busdriver.domain.model.BroadcastState
+        val activeTrip = values[8] as com.indianservers.busdriver.domain.model.Trip?
+        val syncSummary = values[9] as SyncSummary
+        val diagnostics = values[10] as com.indianservers.busdriver.domain.model.ApiDiagnostics
+        val safetySummary = values[11] as com.indianservers.busdriver.domain.model.SafetySyncSummary
+        val driverMessage = values[12] as com.indianservers.busdriver.domain.model.DriverMessage?
+        val locationState = values[13] as LocationUiState
+        val logout = values[14] as LogoutState
+        val tripState = values[15] as TripUiState
+        val syncState = values[16] as SyncUiState
+        val diagnosticsState = values[17] as DiagnosticsUiState
+        val driverState = values[18] as DriverMessageUiState
+        val configState = values[19] as BusConfigState
         val assignedBus = session.assignedBuses.firstOrNull()
         val trackingConfig = busConfig?.trackingConfig
         val computedTrackingStatus = when {
@@ -125,7 +146,10 @@ class DashboardViewModel(
             driverMobile = session.driver?.mobile,
             schoolCode = session.schoolCode,
             assignedBusNumber = assignedBus?.busNumber,
-            assignedRouteName = assignedBus?.routeName,
+            assignedRouteName = routeProfile.routeName ?: assignedBus?.routeName,
+            routeId = routeProfile.routeId ?: assignedBus?.routeId,
+            routeStops = routeProfile.stops,
+            routeApproximateTime = routeProfile.approximateTime,
             activeBaseUrl = baseUrl,
             busConfigLoaded = busConfig != null,
             capacity = busConfig?.capacity,
@@ -162,7 +186,6 @@ class DashboardViewModel(
             totalSentCount = broadcastState.totalSentCount,
             totalFailedCount = broadcastState.totalFailedCount,
             lastBroadcastFailure = broadcastState.lastFailureMessage,
-            temporaryTripId = broadcastState.temporaryTripId,
             activeServerTripId = broadcastState.activeServerTripId,
             activeTrip = activeTrip,
             tripStatus = activeTrip?.status ?: TripStatus.NOT_STARTED,
@@ -184,9 +207,25 @@ class DashboardViewModel(
             isManualSyncRunning = syncState.isManualSyncRunning,
             syncMessage = syncState.message,
             syncError = syncState.error,
+            apiHealthStatus = diagnostics.healthStatus,
+            apiLatencyMs = diagnostics.latencyMs,
+            apiHealthMessage = diagnostics.message,
+            lastHealthCheckedAtMillis = diagnostics.lastCheckedAtMillis,
+            isTestingServer = diagnosticsState.isTestingServer,
+            latestSafetyEventType = safetySummary.lastEventType,
+            latestSafetyEventStatus = safetySummary.lastEventStatus,
+            latestSafetyEventMessage = safetySummary.lastEventMessage,
+            latestSafetyEventAtMillis = safetySummary.lastEventAtMillis,
+            pendingSafetyCount = safetySummary.pendingCount,
+            failedSafetyCount = safetySummary.failedCount,
+            latestDriverMessageTitle = driverMessage?.title,
+            latestDriverMessageBody = driverMessage?.message,
+            latestDriverMessagePriority = driverMessage?.priority,
+            latestAdminControlNotice = driverState.notice,
+            isFetchingDriverMessage = driverState.isFetching,
             isLoggingOut = logout.isLoggingOut,
             message = logout.message,
-            error = logout.error ?: configState.error ?: locationState.error ?: tripState.error ?: syncState.error
+            error = logout.error ?: configState.error ?: locationState.error ?: tripState.error ?: syncState.error ?: diagnosticsState.error
         )
     }.stateIn(
         scope = viewModelScope,
@@ -207,7 +246,8 @@ class DashboardViewModel(
         }
         observeLocationUpdates()
         observeServiceStopForBroadcastState()
-        refreshPermissionAndGpsStatus()
+            refreshPermissionAndGpsStatus()
+        observeDriverMessages()
     }
 
     fun refreshBusConfig() {
@@ -266,6 +306,7 @@ class DashboardViewModel(
         busConfigState.update { it.copy(message = null, error = null) }
         tripUiState.update { it.copy(message = null, error = null) }
         syncUiState.update { it.copy(message = null, error = null) }
+        diagnosticsUiState.update { it.copy(error = null) }
         clearLocationMessage()
     }
 
@@ -499,8 +540,59 @@ class DashboardViewModel(
         }
     }
 
+    fun testServerConnection() {
+        viewModelScope.launch {
+            diagnosticsUiState.update { it.copy(isTestingServer = true, error = null) }
+            when (val result = diagnosticsRepository.runHealthCheck()) {
+                is ApiResult.Success -> {
+                    diagnosticsUiState.update { it.copy(isTestingServer = false, error = null) }
+                }
+                is ApiResult.Error -> {
+                    diagnosticsUiState.update { it.copy(isTestingServer = false, error = result.message) }
+                }
+                ApiResult.Loading -> Unit
+            }
+        }
+    }
+
     fun clearSyncMessages() {
         syncUiState.update { it.copy(message = null, error = null) }
+    }
+
+    fun fetchLatestDriverMessage() {
+        viewModelScope.launch {
+            driverMessageUiState.update { it.copy(isFetching = true, notice = null) }
+            when (val result = driverMessageRepository.fetchLatestMessage()) {
+                is ApiResult.Success -> {
+                    driverMessageUiState.update {
+                        it.copy(
+                            isFetching = false,
+                            notice = result.data?.adminControl?.reason ?: result.data?.message
+                        )
+                    }
+                }
+                is ApiResult.Error -> {
+                    driverMessageUiState.update { it.copy(isFetching = false, notice = result.message) }
+                }
+                ApiResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun clearAdminMessageNotice() {
+        driverMessageUiState.update { it.copy(notice = null) }
+    }
+
+    private fun observeDriverMessages() {
+        viewModelScope.launch {
+            while (true) {
+                if (sessionManager.getCurrentSession().isLoggedIn) {
+                    driverMessageRepository.fetchLatestMessage()
+                }
+                val interval = if (uiState.value.tripStatus == TripStatus.RUNNING) 60_000L else 300_000L
+                delay(interval)
+            }
+        }
     }
 
     private data class LogoutState(
@@ -534,6 +626,16 @@ class DashboardViewModel(
         val isManualSyncRunning: Boolean = false,
         val message: String? = null,
         val error: String? = null
+    )
+
+    private data class DiagnosticsUiState(
+        val isTestingServer: Boolean = false,
+        val error: String? = null
+    )
+
+    private data class DriverMessageUiState(
+        val isFetching: Boolean = false,
+        val notice: String? = null
     )
 }
 

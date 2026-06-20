@@ -75,6 +75,12 @@ class SyncRepository(
                 locationQueueRepository.logSync(log(startedAt, "FAILED", message, batch.size, 0, batch.size))
                 return ApiResult.Error(message, code = 401)
             }
+            if (response.code() == 429) {
+                val message = "Server rate limit reached. App will retry later."
+                locationQueueRepository.markFailed(batch, message)
+                locationQueueRepository.logSync(log(startedAt, "FAILED", message, batch.size, 0, batch.size))
+                return ApiResult.Error(message, code = 429)
+            }
 
             val body = response.body()
             if (!response.isSuccessful || body == null || !body.success) {

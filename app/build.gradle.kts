@@ -17,18 +17,26 @@ android {
         minSdk = 30
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "DEFAULT_BASE_URL", "\"https://indianservers.com/busapi/\"")
     }
 
     buildTypes {
         debug {
             buildConfigField("boolean", "ALLOW_MOCK_LOCATION", "true")
+            buildConfigField("boolean", "ENABLE_VERBOSE_LOGGING", "true")
+            buildConfigField("boolean", "ENABLE_DEBUG_DIAGNOSTICS", "true")
+            buildConfigField("String", "APP_ENVIRONMENT", "\"debug\"")
         }
         release {
             buildConfigField("boolean", "ALLOW_MOCK_LOCATION", "false")
-            isMinifyEnabled = false
+            buildConfigField("boolean", "ENABLE_VERBOSE_LOGGING", "false")
+            buildConfigField("boolean", "ENABLE_DEBUG_DIAGNOSTICS", "false")
+            buildConfigField("String", "APP_ENVIRONMENT", "\"production\"")
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

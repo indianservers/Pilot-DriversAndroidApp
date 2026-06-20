@@ -4,6 +4,7 @@ import com.indianservers.busdriver.data.local.dao.TripDao
 import com.indianservers.busdriver.data.local.entity.TripEntity
 import com.indianservers.busdriver.data.preferences.BroadcastStatePreferences
 import com.indianservers.busdriver.data.preferences.SessionManager
+import com.indianservers.busdriver.data.preferences.SettingsPreferences
 import com.indianservers.busdriver.data.remote.api.TripApiService
 import com.indianservers.busdriver.data.remote.dto.PauseTripRequestDto
 import com.indianservers.busdriver.data.remote.dto.ResumeTripRequestDto
@@ -22,6 +23,7 @@ import com.indianservers.busdriver.domain.model.TripType
 import com.indianservers.busdriver.utils.DateTimeUtils
 import com.indianservers.busdriver.utils.DeviceUtils
 import com.indianservers.busdriver.utils.TripStateMachine
+import com.indianservers.busdriver.utils.ValidationUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -31,6 +33,7 @@ import java.util.UUID
 class TripRepository(
     private val dynamicRetrofitFactory: DynamicRetrofitFactory,
     private val sessionManager: SessionManager,
+    private val settingsPreferences: SettingsPreferences,
     private val tripDao: TripDao,
     private val busConfigRepository: BusConfigRepository,
     private val locationRepository: LocationRepository,
@@ -51,6 +54,8 @@ class TripRepository(
         if (!session.isLoggedIn) return ApiResult.Error("Please login before starting trip.")
         val bus = session.assignedBuses.firstOrNull()
             ?: return ApiResult.Error("No bus assigned. Please contact school/admin.")
+        val routeProfile = settingsPreferences.routeProfileFlow.first()
+        val routeId = routeProfile.routeId ?: bus.routeId
         if (tripDao.getActiveTrip(bus.busId) != null) {
             return ApiResult.Error("A trip is already active for this bus.")
         }
@@ -63,7 +68,7 @@ class TripRepository(
             serverTripId = null,
             schoolCode = session.schoolCode.orEmpty(),
             busId = bus.busId,
-            routeId = bus.routeId,
+            routeId = routeId,
             driverId = session.driver?.driverId.orEmpty(),
             tripType = tripType,
             status = TripStatus.STARTING,
@@ -87,7 +92,7 @@ class TripRepository(
                 StartTripRequestDto(
                     school_code = localTrip.schoolCode,
                     bus_id = bus.busId,
-                    route_id = bus.routeId,
+                    route_id = routeId,
                     driver_id = localTrip.driverId,
                     trip_type = tripType.toApiValue(),
                     start_latitude = startLocation?.latitude,
@@ -100,6 +105,9 @@ class TripRepository(
                 sessionManager.clearSession()
                 locationBroadcastRepository.clearBroadcastState()
                 return failTrip(localTrip, "Session expired. Please login again.")
+            }
+            if (response.code() == 429) {
+                return failTrip(localTrip, "Server rate limit reached. App will retry later.")
             }
             val body = response.body()
             if (!response.isSuccessful || body == null || !body.success) {
@@ -156,6 +164,10 @@ class TripRepository(
                 locationBroadcastRepository.clearBroadcastState()
                 return ApiResult.Error("Session expired. Please login again.", code = 401)
             }
+            if (response.code() == 429) {
+                tripDao.upsertTrip(active.toEntity())
+                return ApiResult.Error("Server rate limit reached. App will retry later.", code = 429)
+            }
             if (!response.isSuccessful || response.body()?.success != true) {
                 tripDao.upsertTrip(active.toEntity())
                 return ApiResult.Error("Unable to pause trip. Please try again.")
@@ -196,6 +208,10 @@ class TripRepository(
                 sessionManager.clearSession()
                 locationBroadcastRepository.clearBroadcastState()
                 return ApiResult.Error("Session expired. Please login again.", code = 401)
+            }
+            if (response.code() == 429) {
+                tripDao.upsertTrip(active.toEntity())
+                return ApiResult.Error("Server rate limit reached. App will retry later.", code = 429)
             }
             if (!response.isSuccessful || response.body()?.success != true) {
                 tripDao.upsertTrip(active.toEntity())
@@ -245,6 +261,10 @@ class TripRepository(
                 sessionManager.clearSession()
                 locationBroadcastRepository.clearBroadcastState()
                 return ApiResult.Error("Session expired. Please login again.", code = 401)
+            }
+            if (response.code() == 429) {
+                tripDao.upsertTrip(active.toEntity())
+                return ApiResult.Error("Server rate limit reached. App will retry later.", code = 429)
             }
             if (!response.isSuccessful || response.body()?.success != true) {
                 tripDao.upsertTrip(active.toEntity())
@@ -296,7 +316,7 @@ private fun TrackingConfigDto.toDomainOrNull(): TrackingConfig? {
             else -> TrackingMode.NORMAL
         }
     )
-    return config
+    return ValidationUtils.validateTrackingConfig(config).getOrNull()
 }
 
 private fun TripType.toApiValue(): String = name.lowercase()

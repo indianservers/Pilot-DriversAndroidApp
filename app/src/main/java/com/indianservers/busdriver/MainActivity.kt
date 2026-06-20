@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.indianservers.busdriver.data.local.database.BusDriverDatabase
 import com.indianservers.busdriver.app.ServiceLocator
+import com.indianservers.busdriver.data.preferences.DiagnosticsPreferences
 import com.indianservers.busdriver.data.preferences.SettingsPreferences
 import com.indianservers.busdriver.data.preferences.BroadcastStatePreferences
 import com.indianservers.busdriver.data.preferences.SessionManager
@@ -19,17 +20,23 @@ import com.indianservers.busdriver.data.remote.network.DynamicRetrofitFactory
 import com.indianservers.busdriver.data.remote.network.TokenProvider
 import com.indianservers.busdriver.data.repository.AuthRepository
 import com.indianservers.busdriver.data.repository.BusConfigRepository
+import com.indianservers.busdriver.data.repository.DiagnosticsRepository
+import com.indianservers.busdriver.data.repository.DriverMessageRepository
 import com.indianservers.busdriver.data.repository.LocationRepository
 import com.indianservers.busdriver.data.repository.LocationBroadcastRepository
 import com.indianservers.busdriver.data.repository.LocationQueueRepository
+import com.indianservers.busdriver.data.repository.SafetyRepository
+import com.indianservers.busdriver.data.repository.SafetySyncRepository
 import com.indianservers.busdriver.data.repository.SettingsRepository
 import com.indianservers.busdriver.data.repository.SyncRepository
 import com.indianservers.busdriver.data.repository.TripRepository
 import com.indianservers.busdriver.security.DataStoreSecureStoragePlaceholder
 import com.indianservers.busdriver.service.location.LocationServiceController
 import com.indianservers.busdriver.service.sync.NetworkSyncScheduler
+import com.indianservers.busdriver.service.sync.SafetySyncScheduler
 import com.indianservers.busdriver.ui.main.AppNavigation
 import com.indianservers.busdriver.utils.DeviceUtils
+import com.indianservers.busdriver.data.remote.network.ApiErrorParser
 import com.indianservers.busdriver.utils.LocationThrottler
 import com.indianservers.busdriver.utils.SequenceNumberGenerator
 import com.indianservers.busdriver.utils.TripStateMachine
@@ -41,6 +48,10 @@ class MainActivity : ComponentActivity() {
         val deviceUtils = DeviceUtils(applicationContext)
         val settingsPreferences = SettingsPreferences(applicationContext)
         val settingsRepository = SettingsRepository(settingsPreferences)
+        val diagnosticsPreferences = DiagnosticsPreferences(
+            context = applicationContext,
+            settingsPreferences = settingsPreferences
+        )
         val secureStorage = DataStoreSecureStoragePlaceholder(applicationContext)
         val sessionPreferences = SessionPreferences(
             context = applicationContext,
@@ -63,6 +74,13 @@ class MainActivity : ComponentActivity() {
             dynamicRetrofitFactory = dynamicRetrofitFactory,
             sessionManager = sessionManager,
             deviceUtils = deviceUtils
+        )
+        val diagnosticsRepository = DiagnosticsRepository(
+            context = applicationContext,
+            dynamicRetrofitFactory = dynamicRetrofitFactory,
+            settingsPreferences = settingsPreferences,
+            diagnosticsPreferences = diagnosticsPreferences,
+            apiErrorParser = ApiErrorParser()
         )
         val database = Room.databaseBuilder(
             applicationContext,
@@ -90,22 +108,18 @@ class MainActivity : ComponentActivity() {
             syncLogDao = database.syncLogDao()
         )
         val networkSyncScheduler = NetworkSyncScheduler(applicationContext)
+        val safetySyncScheduler = SafetySyncScheduler(applicationContext)
         val syncRepository = SyncRepository(
             context = applicationContext,
             dynamicRetrofitFactory = dynamicRetrofitFactory,
             locationQueueRepository = locationQueueRepository,
             sessionManager = sessionManager
         )
-        ServiceLocator.initialize(
-            locationQueueRepository = locationQueueRepository,
-            syncRepository = syncRepository,
-            networkSyncScheduler = networkSyncScheduler
-        )
-        networkSyncScheduler.schedulePeriodicSync()
         val locationBroadcastRepository = LocationBroadcastRepository(
             context = applicationContext,
             dynamicRetrofitFactory = dynamicRetrofitFactory,
             sessionManager = sessionManager,
+            settingsPreferences = settingsPreferences,
             busConfigRepository = busConfigRepository,
             tripDao = database.tripDao(),
             locationRepository = locationRepository,
@@ -118,6 +132,7 @@ class MainActivity : ComponentActivity() {
         val tripRepository = TripRepository(
             dynamicRetrofitFactory = dynamicRetrofitFactory,
             sessionManager = sessionManager,
+            settingsPreferences = settingsPreferences,
             tripDao = database.tripDao(),
             busConfigRepository = busConfigRepository,
             locationRepository = locationRepository,
@@ -126,6 +141,39 @@ class MainActivity : ComponentActivity() {
             deviceUtils = deviceUtils,
             tripStateMachine = TripStateMachine()
         )
+        val safetyRepository = SafetyRepository(
+            context = applicationContext,
+            dynamicRetrofitFactory = dynamicRetrofitFactory,
+            sessionManager = sessionManager,
+            settingsPreferences = settingsPreferences,
+            tripRepository = tripRepository,
+            locationRepository = locationRepository,
+            locationBroadcastRepository = locationBroadcastRepository,
+            safetyEventDao = database.safetyEventDao(),
+            safetySyncScheduler = safetySyncScheduler
+        )
+        val safetySyncRepository = SafetySyncRepository(
+            context = applicationContext,
+            safetyEventDao = database.safetyEventDao(),
+            safetyRepository = safetyRepository
+        )
+        val driverMessageRepository = DriverMessageRepository(
+            dynamicRetrofitFactory = dynamicRetrofitFactory,
+            sessionManager = sessionManager,
+            driverMessageDao = database.driverMessageDao(),
+            busConfigRepository = busConfigRepository,
+            locationBroadcastRepository = locationBroadcastRepository,
+            authRepository = authRepository
+        )
+        ServiceLocator.initialize(
+            locationQueueRepository = locationQueueRepository,
+            syncRepository = syncRepository,
+            safetySyncRepository = safetySyncRepository,
+            networkSyncScheduler = networkSyncScheduler,
+            safetySyncScheduler = safetySyncScheduler
+        )
+        networkSyncScheduler.schedulePeriodicSync()
+        safetySyncScheduler.schedulePeriodicSafetySync()
 
         enableEdgeToEdge()
         setContent {
@@ -133,6 +181,7 @@ class MainActivity : ComponentActivity() {
                 Surface {
                     AppNavigation(
                         settingsRepository = settingsRepository,
+                        diagnosticsRepository = diagnosticsRepository,
                         sessionManager = sessionManager,
                         authRepository = authRepository,
                         busConfigRepository = busConfigRepository,
@@ -140,6 +189,9 @@ class MainActivity : ComponentActivity() {
                         locationBroadcastRepository = locationBroadcastRepository,
                         locationQueueRepository = locationQueueRepository,
                         syncRepository = syncRepository,
+                        safetyRepository = safetyRepository,
+                        safetySyncRepository = safetySyncRepository,
+                        driverMessageRepository = driverMessageRepository,
                         tripRepository = tripRepository,
                         locationServiceController = locationServiceController,
                         deviceUtils = deviceUtils
